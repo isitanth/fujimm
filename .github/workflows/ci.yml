@@ -29,6 +29,11 @@ jobs:
           xcodebuild -version
           sw_vers
 
+      # install.sh is the install path for anyone who does not use a tap;
+      # without this a syntax error is only found out at install time.
+      - name: install.sh parses
+        run: bash -n install.sh
+
       # Release config as well as debug: the shipped binary is the one built
       # with optimisations, and it is the one users install.
       - name: Build (release)
