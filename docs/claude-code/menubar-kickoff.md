@@ -15,6 +15,13 @@ Goal: give the menu bar app in App/ what it needs from the CLI, without
 changing anything for existing users. Branch: feature/cli-progress, from
 feature/menubar-app.
 
+0. CI has been red on main since 1b5f79c: that commit deleted CHANGELOG.md
+   and HelpTests.testVersionMatchesTheChangelog still reads it. Run
+   `swift test` to confirm, then ask me which fix I want: restore
+   CHANGELOG.md (from 1b5f79c^), or make the test check --version against
+   another source (Options.version vs the latest git tag, for instance).
+   Get CI green before anything else.
+
 1. Before changing code, run `cd App && swift run FujimmBar --probe --live`
    with a card in the reader and tell me what it prints. If no card is
    available, say so and build a fixture folder instead (Tests/fujimmTests
@@ -37,8 +44,8 @@ feature/menubar-app.
    progress line without the flag; --progress without --json is exit 2.
 
 5. Update --help (Options.helpText), the README (JSON section, exit codes if
-   touched) and bump Options.version to 1.2.0. Do not re-add CHANGELOG.md:
-   release notes go in the GitHub release.
+   touched) and bump Options.version to 1.2.0, plus CHANGELOG.md if step 0
+   brought it back.
 
 Constraints: zero dependencies; keep orchestration in main.swift; every new
 write path goes through PathSafety (there should be none); no `public`.

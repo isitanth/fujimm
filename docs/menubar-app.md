@@ -22,6 +22,7 @@ The CLI stays the product. The app makes it usable without a terminal:
 |---|---|
 | CLI | **1.1.1** released (tag `v1.1.1`, `main` at `1b5f79c`). |
 | Branch `phase-1-hygiene` | 2 commits on top of `main`, pushed, not merged: `8d7a1e3` stops linking CoreServices and DiskArbitration (nothing imports them), `88ceab0` install.sh preflight, honest `~/.local/bin` fallback, shadowing warning, `bash -n` in CI. |
+| CI | **Red on `main` since `1b5f79c` (19 September).** That commit deleted `CHANGELOG.md`, and `HelpTests.testVersionMatchesTheChangelog` reads it to check `--version`. Every branch built on `main` inherits the failure, `swift test` included. To fix first in phase 1: restore the file, or give the test another source of truth. |
 | App | Phase 0 done on `feature/menubar-app`: design kit, demo data, live engine for list and status, snapshot renderer. Import progress waits for CLI phase 1. |
 
 With `--live`, the mockup runs fujimm and diskutil for real. Checked on
@@ -153,6 +154,7 @@ working with a frozen progress bar.
 Weather replica, FujimmBar on demo data, live list and status, snapshots.
 
 **Phase 1: CLI, release 1.2.0.**
+First make CI green again (see Status: the missing `CHANGELOG.md`). Then
 `byDay`, `--progress ndjson`, tests in `Tests/fujimmTests` (progress lines
 parse, the summary is still the last line, exit codes unchanged, no progress
 without the flag), `--help` and README. Run `swift test`.
