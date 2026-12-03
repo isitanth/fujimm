@@ -1,0 +1,79 @@
+# fujimm: notes for Claude Code
+
+fujimm sorts a Fujifilm card into per-day Photos/Videos folders, copy-only.
+Swift, macOS 13+, zero dependencies. A menu bar app (FujimmBar) is being
+built on top of it in `App/`.
+
+Read before changing anything: `README.md` (behaviour, exit codes),
+`docs/menubar-app.md` (app plan, decisions, CLI contract, current status).
+
+## Commands
+
+```bash
+swift build                      # the CLI only; App/ is a separate package
+swift build -c release
+swift test                       # drives the built binary as a subprocess
+./install.sh                     # release build, installed onto PATH
+.build/release/fujimm --dry-run --json --source <dir> --dest <dir>
+
+cd App
+swift build
+swift run FujimmBar              # menu bar app on demo data
+swift run FujimmBar --live       # real fujimm + diskutil
+swift run FujimmBar --probe --live            # headless: what the engine sees
+swift run FujimmBar --snapshot .build/shots   # every panel state as PNG
+swift run GlassMenuDemo          # Weather replica: the kit's fidelity check
+```
+
+After any UI change in `App/`, render the snapshots and look at them.
+
+## Invariants (the CLI exists to keep these)
+
+- The card is read-only, structurally: sources opened `O_RDONLY`; no code path
+  writes, renames or unlinks anything on the card.
+- Every write is containment-checked inside `--dest` (`PathSafety`). Never
+  build a destination path without going through it.
+- Copies go to a `.part` in the destination, renamed into place when complete.
+  An existing file is never clobbered without `--overwrite`.
+- Eject only when the run accounts for everything (failures, filters,
+  unreadable folders, interruption). `-y` overrides.
+- Exit codes are API: 0 ok (including nothing new), 1 no card, 2 usage /
+  space / unsafe destination, 3 finished with failures or unreadable content,
+  130 interrupted.
+- `--json` output is API: `schemaVersion` 1, changes are additive only, the
+  summary is a single line and the last line on stdout.
+- Root package: zero dependencies, system frameworks only, no `public`.
+
+## How the code is organised
+
+- CLI: `Sources/fujimm/`. `main.swift` is the run as top-level statements
+  (orchestration and policy); `Scanner` decides what and where, `Copier`
+  decides how. Tests in `Tests/fujimmTests` spawn the binary against
+  synthetic fixture cards (`Fixtures.swift`, `Harness.swift`).
+- App: `App/` (own `Package.swift`, Swift 6, macOS 14+).
+  - `GlassMenuKit`: reusable panel components. Design only, no fujimm types.
+    Icons are data (`PanelIcon`), sizes and fonts live in `GlassMenuTheme`.
+  - `FujimmBar`: `BarStore` (state, actions), `CLIEngine` (runs fujimm),
+    `DiskutilService` (mount, unmount, eject), `MockWorld` (demo data),
+    `Views/Presentation.swift` (all wording and glyphs per state).
+  - The app never re-implements import policy: it calls the binary and shows
+    the answer. Anything the app needs from the CLI becomes a flag plus JSON,
+    with tests, in the CLI first.
+
+## Conventions
+
+- Conventional commits (`fix:`, `docs:`, `test:`, `ci:`, `chore:`,
+  `release:`, `feat:`), subject in the imperative, body explaining why and
+  what the alternative was.
+- English everywhere in the repository. Comments say why, not what.
+- Work on a branch; CI (`.github/workflows/ci.yml`) builds and tests the CLI
+  on macOS for every push.
+- `BACKLOG.md`, `NEXT-SESSION.md` and `RELEASE-*.md` are local working notes,
+  gitignored on purpose. Keep them local; put durable decisions in `docs/`.
+- `fujimm-technical-documentation.pdf` is generated and gitignored.
+
+## Prompts
+
+- `docs/claude-code/menubar-kickoff.md`: phase 1 (CLI) and phase 2 (app) briefs.
+- `docs/claude-code/glassmenukit-integration.md`: reuse the panel kit in
+  another project.

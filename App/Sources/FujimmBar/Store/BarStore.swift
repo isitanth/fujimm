@@ -1,0 +1,381 @@
+import AppKit
+import Foundation
+import Observation
+
+/// The panel's single source of state.
+///
+/// Refreshes on every mount, unmount and rename the system reports, when the
+/// panel opens, and (live mode) every 20 s to catch media that appeared
+/// without being mounted. Each card gets a dry-run report, which is how the
+/// panel knows whether it is backed up, partly, or not at all.
+@Observable
+@MainActor
+final class BarStore {
+    private(set) var cards: [CardItem] = []
+    private(set) var otherDevices: [RemovableDevice] = []
+    var selectedID: String?
+    private(set) var lastError: String?
+    private(set) var lastImport: RunSummary?
+
+    var destination: URL
+    var verify: Bool
+    var ejectAfterImport: Bool
+
+    let isLive: Bool
+    let engineDescription: String
+
+    @ObservationIgnored private let engine: any FujimmEngine
+    @ObservationIgnored private let disks: any DiskControlling
+    @ObservationIgnored private let isPreview: Bool
+    @ObservationIgnored private var importTask: Task<Void, Never>?
+    @ObservationIgnored private var pollTask: Task<Void, Never>?
+    @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    @ObservationIgnored private var isRefreshing = false
+    @ObservationIgnored private var refreshQueued = false
+
+    init(
+        engine: any FujimmEngine,
+        disks: any DiskControlling,
+        isLive: Bool,
+        engineDescription: String,
+        isPreview: Bool = false
+    ) {
+        self.engine = engine
+        self.disks = disks
+        self.isLive = isLive
+        self.engineDescription = engineDescription
+        self.isPreview = isPreview
+
+        let defaults = UserDefaults.standard
+        let fallback = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Fujifilm")
+        destination = defaults.string(forKey: Keys.destination).map { URL(fileURLWithPath: $0) } ?? fallback
+        verify = defaults.bool(forKey: Keys.verify)
+        ejectAfterImport = defaults.bool(forKey: Keys.ejectAfterImport)
+    }
+
+    /// Live (the fujimm binary and diskutil) with `--live` or
+    /// FUJIMM_BAR_LIVE=1, demo data otherwise.
+    static func makeDefault() -> BarStore {
+        let wantsLive = CommandLine.arguments.contains("--live")
+            || ProcessInfo.processInfo.environment["FUJIMM_BAR_LIVE"] == "1"
+        if wantsLive, let binary = CLIEngine.locate() {
+            return BarStore(
+                engine: CLIEngine(executable: binary),
+                disks: DiskutilService(),
+                isLive: true,
+                engineDescription: "fujimm at \(binary.path)"
+            )
+        }
+        let world = MockWorld()
+        return BarStore(
+            engine: world,
+            disks: world,
+            isLive: false,
+            engineDescription: wantsLive
+                ? "Demo data: fujimm not found (set FUJIMM_PATH)"
+                : "Demo data (launch with --live to use fujimm)"
+        )
+    }
+
+    // MARK: Derived
+
+    var selectedCard: CardItem? {
+        cards.first { $0.id == selectedID } ?? cards.first
+    }
+
+    var isImporting: Bool { importTask != nil }
+
+    var menuBarSymbol: String {
+        if cards.contains(where: { $0.state.isImporting }) { return "arrow.down.circle" }
+        if cards.isEmpty { return "sdcard" }
+        if cards.contains(where: { $0.state.canImport && $0.state != .unknown }) { return "sdcard.fill" }
+        return "checkmark.circle"
+    }
+
+    // MARK: Lifecycle
+
+    func start() {
+        guard !isPreview else { return }
+        let center = NSWorkspace.shared.notificationCenter
+        let names = [
+            NSWorkspace.didMountNotification,
+            NSWorkspace.didUnmountNotification,
+            NSWorkspace.didRenameVolumeNotification,
+        ]
+        for name in names {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                guard let self else { return }
+                Task { @MainActor in await self.refresh() }
+            })
+        }
+        Task { await refresh() }
+        if isLive {
+            pollTask = Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(20))
+                    await self?.refresh()
+                }
+            }
+        }
+    }
+
+    func panelDidAppear() {
+        guard !isPreview else { return }
+        Task { await refresh() }
+    }
+
+    // MARK: Refresh
+
+    func refresh() async {
+        if isRefreshing {
+            refreshQueued = true
+            return
+        }
+        isRefreshing = true
+        repeat {
+            refreshQueued = false
+            await refreshOnce()
+        } while refreshQueued
+        isRefreshing = false
+    }
+
+    private func refreshOnce() async {
+        let engine = self.engine
+        let disks = self.disks
+        do {
+            async let devicesResult = disks.removableVolumes()
+            async let cardsResult = engine.listCards()
+            let devices = try await devicesResult
+            let infos = try await cardsResult
+
+            let previous = Dictionary(uniqueKeysWithValues: cards.map { ($0.id, $0) })
+            cards = infos.map { info in
+                var item = previous[info.id] ?? CardItem(info: info, device: nil, state: .checking, days: [])
+                item.info = info
+                item.device = devices.first { $0.mountPoint == info.path }
+                return item
+            }
+            otherDevices = devices.filter { device in !infos.contains { $0.path == device.mountPoint } }
+            if selectedID == nil || !cards.contains(where: { $0.id == selectedID }) {
+                selectedID = cards.first?.id
+            }
+            lastError = nil
+        } catch {
+            lastError = error.localizedDescription
+            return
+        }
+
+        let destination = self.destination
+        let targets = cards.filter { !$0.state.isImporting }.map(\.info)
+        await withTaskGroup(of: (String, Result<RunSummary, Error>).self) { group in
+            for info in targets {
+                group.addTask {
+                    do {
+                        return (info.id, .success(try await engine.report(for: info, destination: destination, deep: false)))
+                    } catch {
+                        return (info.id, .failure(error))
+                    }
+                }
+            }
+            for await (id, result) in group {
+                apply(result, to: id)
+            }
+        }
+    }
+
+    private func apply(_ result: Result<RunSummary, Error>, to id: String) {
+        guard let i = cards.firstIndex(where: { $0.id == id }), !cards[i].state.isImporting else { return }
+        switch result {
+        case .success(let report):
+            cards[i].state = BackupState(report: report)
+            cards[i].days = Self.days(from: report)
+        case .failure(let error):
+            cards[i].state = .failed(error.localizedDescription)
+        }
+    }
+
+    static func days(from report: RunSummary) -> [DayBucket] {
+        if let byDay = report.byDay {
+            return byDay.map(DayBucket.init(entry:))
+        }
+        // fujimm 1.1.1: day names only, no per-day state.
+        return (report.days ?? []).map { DayBucket(day: $0) }
+    }
+
+    // MARK: Card actions
+
+    func select(_ id: String) {
+        selectedID = id
+    }
+
+    func startImport(_ id: String) {
+        guard importTask == nil, let card = cards.first(where: { $0.id == id }) else { return }
+        let stream = engine.importCard(
+            card.info,
+            destination: destination,
+            options: ImportOptions(verify: verify, ejectWhenDone: ejectAfterImport)
+        )
+        setState(.importing(.starting), for: id)
+        importTask = Task {
+            do {
+                for try await event in stream {
+                    switch event {
+                    case .progress(let progress):
+                        setState(.importing(progress), for: id)
+                    case .finished(let summary):
+                        lastImport = summary
+                    }
+                }
+            } catch {
+                lastError = error.localizedDescription
+            }
+            importTask = nil
+            setState(.checking, for: id)
+            await refresh()
+        }
+    }
+
+    func cancelImport() {
+        importTask?.cancel()
+    }
+
+    /// Dry run with --verify: hashes both sides, so it reads the whole card.
+    func deepCheck(_ id: String) {
+        guard let card = cards.first(where: { $0.id == id }), !card.state.isImporting else { return }
+        setState(.checking, for: id)
+        let engine = self.engine
+        let destination = self.destination
+        Task {
+            do {
+                let report = try await engine.report(for: card.info, destination: destination, deep: true)
+                apply(.success(report), to: id)
+            } catch {
+                apply(.failure(error), to: id)
+            }
+        }
+    }
+
+    func eject(_ card: CardItem) {
+        perform { try await $0.eject(card.diskTarget) }
+    }
+
+    func unmount(_ card: CardItem) {
+        perform { try await $0.unmount(card.diskTarget) }
+    }
+
+    // MARK: Device actions
+
+    func mount(_ device: RemovableDevice) {
+        perform { try await $0.mount(device.identifier) }
+    }
+
+    func unmount(_ device: RemovableDevice) {
+        perform { try await $0.unmount(device.identifier) }
+    }
+
+    func eject(_ device: RemovableDevice) {
+        perform { try await $0.eject(device.identifier) }
+    }
+
+    // MARK: Finder
+
+    func openDestination() {
+        let fm = FileManager.default
+        let target = fm.fileExists(atPath: destination.path) ? destination : destination.deletingLastPathComponent()
+        NSWorkspace.shared.open(target)
+    }
+
+    func reveal(_ card: CardItem) {
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: card.info.dcim)])
+    }
+
+    // MARK: Preferences
+
+    func savePreferences() {
+        let defaults = UserDefaults.standard
+        defaults.set(destination.path, forKey: Keys.destination)
+        defaults.set(verify, forKey: Keys.verify)
+        defaults.set(ejectAfterImport, forKey: Keys.ejectAfterImport)
+        Task { await refresh() }
+    }
+
+    private enum Keys {
+        static let destination = "destinationPath"
+        static let verify = "verify"
+        static let ejectAfterImport = "ejectAfterImport"
+    }
+
+    // MARK: Helpers
+
+    private func setState(_ state: BackupState, for id: String) {
+        guard let i = cards.firstIndex(where: { $0.id == id }) else { return }
+        cards[i].state = state
+    }
+
+    private func perform(_ operation: @escaping @Sendable (any DiskControlling) async throws -> Void) {
+        let disks = self.disks
+        Task {
+            do {
+                try await operation(disks)
+            } catch {
+                lastError = error.localizedDescription
+            }
+            await refresh()
+        }
+    }
+}
+
+// MARK: - Previews and snapshots
+
+enum PreviewScenario: String, CaseIterable {
+    case partial, importing, backedUp = "backed-up", noCard = "no-card"
+}
+
+extension BarStore {
+    /// A store frozen in one state, for #Preview and --snapshot.
+    static func preview(_ scenario: PreviewScenario) -> BarStore {
+        let world = MockWorld()
+        let store = BarStore(
+            engine: world, disks: world, isLive: false,
+            engineDescription: "Preview", isPreview: true
+        )
+        let destination = store.destination
+        let sample = MockWorld.sample
+        let devices = sample.map(\.device)
+        let mountedCards = sample.filter { $0.device.isMounted && $0.card != nil }
+
+        func item(_ volume: MockWorld.Volume) -> CardItem {
+            let report = MockWorld.summary(for: volume, destination: destination)
+            return CardItem(
+                info: volume.card!, device: volume.device,
+                state: BackupState(report: report), days: days(from: report)
+            )
+        }
+
+        switch scenario {
+        case .partial:
+            store.cards = mountedCards.map(item)
+        case .importing:
+            store.cards = mountedCards.map(item)
+            store.cards[0].state = .importing(ImportProgress(
+                index: 60, total: 144, file: "2026-08-05/Photos/DSCF6892.RAF",
+                bytesDone: 3_420_000_000, bytesTotal: 12_600_000_000,
+                bytesPerSecond: 123_700_000, eta: 124
+            ))
+        case .backedUp:
+            var volume = mountedCards[0]
+            for d in volume.days { volume.imported[d.day] = d.photos + d.videos }
+            store.cards = [item(volume)]
+        case .noCard:
+            store.cards = []
+        }
+        // Mounted camera cards are cards, not "other devices", whether or not
+        // this scenario shows them.
+        store.otherDevices = devices.filter { device in
+            !mountedCards.contains { $0.device.identifier == device.identifier }
+        }
+        store.selectedID = store.cards.first?.id
+        return store
+    }
+}
