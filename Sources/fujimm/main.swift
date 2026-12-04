@@ -170,26 +170,15 @@ if !options.quiet && !options.json {
     print(Term.bold("Destination ") + Term.cyan(options.destination.path))
     print("")
 
-    // Per-day tree, exactly the shape that will be created.
-    var byDay: [String: (photos: Int, videos: Int, other: Int, bytes: Int64)] = [:]
-    for item in allItems {
-        var e = byDay[item.date.day] ?? (0, 0, 0, 0)
-        switch item.kind {
-        case .photo: e.photos += 1
-        case .video: e.videos += 1
-        case .other: e.other += 1
-        }
-        e.bytes += item.size
-        byDay[item.date.day] = e
-    }
+    // Per-day tree, exactly the shape that will be created. Same tally the
+    // --json summary's byDay is built from, so the two can never disagree.
+    let tallies = DayTally.tally(items: allItems)
 
-    let days = byDay.keys.sorted()
-    print(Term.bold("\(days.count) day\(days.count == 1 ? "" : "s"), \(allItems.count) files, \(Fmt.bytes(totalBytes))"))
-    for day in days {
-        let e = byDay[day]!
-        print("  \(Term.blue(day))  \(Term.dim(Fmt.bytes(e.bytes)))")
+    print(Term.bold("\(tallies.count) day\(tallies.count == 1 ? "" : "s"), \(allItems.count) files, \(Fmt.bytes(totalBytes))"))
+    for e in tallies {
+        print("  \(Term.blue(e.day))  \(Term.dim(Fmt.bytes(e.bytes)))")
         if options.flat {
-            let n = e.photos + e.videos + e.other
+            let n = e.files
             print("    \(n) file\(n == 1 ? "" : "s")")
         } else {
             if e.photos > 0 { print("    \(options.photosDirName)/  \(e.photos)") }
@@ -334,6 +323,16 @@ let unknownExtensions = scans.reduce(into: [String: Int]()) { acc, entry in
 
 if options.json {
     let days = Set(allItems.map { $0.date.day }).sorted()
+    // Additive in schemaVersion 1: the panel needs to say which days are
+    // already safe, and `days` only names them. planned/skipped here are the
+    // top-level keys of the same name split by day, so they still sum to them.
+    let dayObjects = DayTally.tally(items: allItems, records: records).map { e in
+        """
+        {"day":\(jsonString(e.day)),"photos":\(e.photos),"videos":\(e.videos),\
+        "other":\(e.other),"bytes":\(e.bytes),"planned":\(e.planned),\
+        "skipped":\(e.skipped)}
+        """
+    }
     let failureObjects = failures.map { r -> String in
         guard case .failed(let why) = r.outcome else { return "{}" }
         return "{\"path\":\(jsonString(r.item.source.path)),\"reason\":\(jsonString(why))}"
@@ -350,6 +349,7 @@ if options.json {
     "dryRun":\(options.dryRun),\
     "destination":\(jsonString(options.destination.path)),\
     "days":[\(days.map { jsonString($0) }.joined(separator: ","))],\
+    "byDay":[\(dayObjects.joined(separator: ","))],\
     "scanned":\(allItems.count),\
     "copied":\(copiedCount),"renamed":\(renamedCount),"skipped":\(skippedCount),\
     "planned":\(plannedCount),"failed":\(failedCount),\
