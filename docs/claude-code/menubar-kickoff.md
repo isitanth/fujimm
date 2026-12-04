@@ -4,9 +4,9 @@ Two briefs, one per phase, to run in order. Start a Claude Code session at the
 repository root and paste one; `CLAUDE.md` loads on its own. Each brief is
 self-contained.
 
-Before phase 1: merge `phase-1-hygiene` into `main` once its CI is green
-(CHANGELOG.md was restored on it on 4 December; see docs/menubar-app.md,
-"Status").
+Before phase 1: run `assess-and-plan.md` (setup audit and development plan),
+and merge `phase-1-hygiene` into `main` once its CI is green (CHANGELOG.md
+was restored on it on 4 December; see docs/menubar-app.md, "Status").
 
 ---
 

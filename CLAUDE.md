@@ -77,6 +77,8 @@ After any UI change in `App/`, render the snapshots and look at them.
 
 ## Prompts
 
+- `docs/claude-code/assess-and-plan.md`: assess the dev setup and plan stable
+  development; run it first.
 - `docs/claude-code/menubar-kickoff.md`: phase 1 (CLI) and phase 2 (app) briefs.
 - `docs/claude-code/glassmenukit-integration.md`: reuse the panel kit in
   another project.
