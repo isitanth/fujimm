@@ -12,6 +12,7 @@ swift run FujimmBar                        # demo data, no card needed
 swift run FujimmBar --live                 # the real fujimm binary and diskutil
 swift run FujimmBar --probe --live         # headless: print what the engine sees
 swift run FujimmBar --snapshot /tmp/shots  # every state on simulated glass, plus final.png
+swift run FujimmBar --window-snapshot /tmp/shots   # the same, through a real AppKit window
 swift run GlassMenuDemo                    # the Weather replica
 open Package.swift                         # Xcode, with #Preview canvases
 ```
