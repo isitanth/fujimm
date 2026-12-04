@@ -1,0 +1,150 @@
+import XCTest
+
+/// `byDay` in the `--json` summary (1.2.0, additive to schemaVersion 1).
+///
+/// The menu bar app draws a day strip from it and colours each day by whether
+/// it is already at the destination, so the figures have to agree with the
+/// top-level counts they are a breakdown of — a day strip that sums to a
+/// different number than the header is worse than no day strip.
+final class ByDayTests: XCTestCase {
+
+    private func byDay(_ run: RunResult) throws -> [[String: Any]] {
+        let json = try XCTUnwrap(run.json, "no JSON summary on stdout")
+        return try XCTUnwrap(json["byDay"] as? [[String: Any]], "no byDay in the summary")
+    }
+
+    private func sum(_ entries: [[String: Any]], _ key: String) -> Int {
+        entries.reduce(0) { $0 + (($1[key] as? Int) ?? 0) }
+    }
+
+    // MARK: - The totals have to add up
+
+    func testDryRunByDayTotalsMatchTheTopLevelCounts() throws {
+        let card = try FixtureCard()
+        let run = try Harness.run(card.arguments(["--dry-run", "--json"]))
+        XCTAssertEqual(run.exitCode, 0)
+
+        let entries = try byDay(run)
+        let json = try XCTUnwrap(run.json)
+
+        XCTAssertEqual(entries.count, FixtureCard.expectedDays.count)
+        XCTAssertEqual(entries.compactMap { $0["day"] as? String }, FixtureCard.expectedDays,
+                       "byDay must be ordered by day, like `days`")
+
+        // photos + videos + other over every day is what the run scanned.
+        let files = sum(entries, "photos") + sum(entries, "videos") + sum(entries, "other")
+        XCTAssertEqual(files, json["scanned"] as? Int)
+        XCTAssertEqual(files, FixtureCard.expectedMediaCount)
+
+        // planned and skipped are the top-level keys split by day.
+        XCTAssertEqual(sum(entries, "planned"), json["planned"] as? Int)
+        XCTAssertEqual(sum(entries, "skipped"), json["skipped"] as? Int)
+    }
+
+    func testRealRunByDayTotalsMatchTheTopLevelCounts() throws {
+        let card = try FixtureCard()
+        let run = try Harness.run(card.arguments(["--json"]))
+        XCTAssertEqual(run.exitCode, 0)
+
+        let entries = try byDay(run)
+        let json = try XCTUnwrap(run.json)
+
+        let files = sum(entries, "photos") + sum(entries, "videos") + sum(entries, "other")
+        XCTAssertEqual(files, json["scanned"] as? Int)
+        XCTAssertEqual(sum(entries, "skipped"), json["skipped"] as? Int)
+        // Nothing is left planned once the copying has happened.
+        XCTAssertEqual(sum(entries, "planned"), 0)
+    }
+
+    /// Every byte of the day, planned or already there — `plannedBytes` is the
+    /// planned subtotal, and on a fresh card the two coincide.
+    func testBytesPerDaySumToThePlannedBytesOfAFreshCard() throws {
+        let card = try FixtureCard()
+        let run = try Harness.run(card.arguments(["--dry-run", "--json"]))
+
+        let entries = try byDay(run)
+        let bytes = entries.reduce(Int64(0)) { $0 + (($1["bytes"] as? NSNumber)?.int64Value ?? 0) }
+        XCTAssertEqual(bytes, (try XCTUnwrap(run.json)["plannedBytes"] as? NSNumber)?.int64Value)
+        XCTAssertGreaterThan(bytes, 0)
+    }
+
+    // MARK: - Every key is there, with the right type
+
+    func testEveryDayCarriesTheSevenContractedKeys() throws {
+        let card = try FixtureCard()
+        let run = try Harness.run(card.arguments(["--dry-run", "--json"]))
+
+        for entry in try byDay(run) {
+            XCTAssertNotNil(entry["day"] as? String)
+            for key in ["photos", "videos", "other", "planned", "skipped"] {
+                XCTAssertNotNil(entry[key] as? Int, "\(key) must be a number")
+            }
+            XCTAssertNotNil(entry["bytes"] as? NSNumber)
+        }
+    }
+
+    /// The panel reads `planned == 0` as "this day is safe". A second run over
+    /// an imported card is exactly that case.
+    func testASecondRunReportsEveryDayAsSkippedAndNothingPlanned() throws {
+        let card = try FixtureCard()
+        XCTAssertEqual(try Harness.run(card.arguments(["--json"])).exitCode, 0)
+
+        let again = try Harness.run(card.arguments(["--dry-run", "--json"]))
+        let entries = try byDay(again)
+        XCTAssertFalse(entries.isEmpty)
+
+        for entry in entries {
+            let files = (entry["photos"] as? Int ?? 0)
+                + (entry["videos"] as? Int ?? 0)
+                + (entry["other"] as? Int ?? 0)
+            XCTAssertEqual(entry["planned"] as? Int, 0)
+            XCTAssertEqual(entry["skipped"] as? Int, files)
+        }
+    }
+
+    /// A day the run filtered away entirely must not appear: the strip would
+    /// show a day with nothing in it.
+    func testAFilteredDayIsAbsentRatherThanEmpty() throws {
+        let card = try FixtureCard()
+        let run = try Harness.run(card.arguments([
+            "--dry-run", "--json", "--since", FixtureCard.dayB,
+        ]))
+
+        let entries = try byDay(run)
+        XCTAssertEqual(entries.compactMap { $0["day"] as? String }, [FixtureCard.dayB])
+    }
+
+    // MARK: - What must not change
+
+    /// The nothing-to-import shape is a different, deliberately minimal
+    /// document. Adding byDay to it would break the app's decoding of it.
+    func testNothingToImportShapeGainsNoByDay() throws {
+        let card = try FixtureCard()
+        let run = try Harness.run(card.arguments(["--dry-run", "--json", "--only", "photos",
+                                                  "--since", "2030-01-01"]))
+        XCTAssertEqual(run.exitCode, 0)
+
+        let json = try XCTUnwrap(run.json)
+        XCTAssertEqual(json["status"] as? String, "nothing-to-import")
+        XCTAssertNil(json["byDay"])
+        XCTAssertEqual(json["schemaVersion"] as? Int, 1)
+    }
+
+    func testSchemaVersionIsStillOne() throws {
+        let card = try FixtureCard()
+        let run = try Harness.run(card.arguments(["--dry-run", "--json"]))
+        XCTAssertEqual(try XCTUnwrap(run.json)["schemaVersion"] as? Int, 1)
+    }
+
+    /// `--list --json` is its own document: cards, and no run figures at all.
+    func testListShapeGainsNoByDay() throws {
+        let card = try FixtureCard()
+        let run = try Harness.run(["--list", "--json", "--source", card.root.path])
+        XCTAssertEqual(run.exitCode, 0)
+
+        let json = try XCTUnwrap(run.json)
+        XCTAssertEqual((json["cards"] as? [[String: Any]])?.count, 1)
+        XCTAssertNil(json["byDay"])
+        XCTAssertNil(json["days"])
+    }
+}

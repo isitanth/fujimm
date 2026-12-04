@@ -1,5 +1,44 @@
 # Changelog
 
+## 1.2.0
+
+Two additions to `--json`, for programs that drive fujimm — the menu bar app
+being the first. Nothing changes for anyone who does not ask: `schemaVersion`
+stays `1`, every existing key keeps its name, type and meaning, the
+`nothing-to-import` shape is untouched, and without the new flag stdout is
+byte-for-byte what 1.1.1 printed.
+
+### `byDay` in the summary
+
+The summary named the shooting days it found; it now also says what each one
+holds and how much of it is already at the destination.
+
+```json
+"byDay":[{"day":"2026-08-04","photos":31,"videos":0,"other":0,
+          "bytes":2680000000,"planned":10,"skipped":21}]
+```
+
+`planned` and `skipped` are the top-level keys of the same name split by day,
+so the breakdown always adds up to the header. Answering "is this day already
+backed up?" previously meant one run per day with `--since` and `--until`.
+
+### `--progress ndjson`
+
+Valid with `--json`, and a usage error (exit 2) without it. stdout becomes one
+JSON object per line, the summary last:
+
+```json
+{"event":"progress","index":60,"total":144,"file":"2026-08-05/Photos/DSCF6892.RAF","bytesDone":3420000000,"bytesTotal":12600000000,"rate":123700000,"eta":124}
+```
+
+A line as each file starts, and at most about every 100 ms while a large file
+copies. `rate` and `eta` are optional. `--progress` exists because the human
+progress bar is written to the terminal only, so a program calling fujimm saw
+nothing at all between the first byte and the summary.
+
+Ctrl-C is unchanged — partial file removed, summary printed, exit 130 — and is
+now covered by a test, which the progress stream is what made possible.
+
 ## 1.1.1
 
 Minor change fixes.

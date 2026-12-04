@@ -10,6 +10,10 @@ struct Options {
     var overwrite = false
     var eject = false
     var json = false
+    /// Machine-readable progress on stdout. Only `--json` makes sense as a
+    /// companion: the human progress goes to the tty, and mixing NDJSON into
+    /// the text report would corrupt both.
+    var progress: ProgressFormat?
     var quiet = false
     var verbose = false
     var flat = false
@@ -38,7 +42,13 @@ struct Options {
         return docs.appendingPathComponent("Fujifilm")
     }
 
-    static let version = "1.1.1"
+    static let version = "1.2.0"
+}
+
+/// Only one format so far. An enum rather than a Bool so a second one (a
+/// plain-text machine format, say) is an added case and not a second flag.
+enum ProgressFormat: String {
+    case ndjson
 }
 
 enum OptionsError: Error {
@@ -88,6 +98,14 @@ enum OptionsParser {
             case "--eject":          o.eject = true
             case "--fail-on-empty":  o.failOnEmpty = true
             case "--json":           o.json = true
+
+            case "--progress":
+                let v = try next(arg).lowercased()
+                guard let format = ProgressFormat(rawValue: v) else {
+                    throw OptionsError.usage("--progress expects 'ndjson', got '\(v)'")
+                }
+                o.progress = format
+
             case "-q", "--quiet":    o.quiet = true
             case "-v", "--verbose":  o.verbose = true
             case "--flat":           o.flat = true
@@ -153,6 +171,12 @@ enum OptionsParser {
 
         if o.quiet && o.verbose {
             throw OptionsError.usage("--quiet and --verbose are mutually exclusive")
+        }
+        // Checked after the loop, so the two flags may appear in either order.
+        // Refused rather than ignored: a caller that asked for progress and got
+        // a silent run would wait for lines that are never coming.
+        if o.progress != nil && !o.json {
+            throw OptionsError.usage("--progress needs --json")
         }
         return o
     }
@@ -267,6 +291,10 @@ enum OptionsParser {
           --fail-on-empty     Exit 1 when there is nothing new to import
                               (the default is 0 — nothing to do is not a failure)
           --json              Machine-readable summary on stdout
+          --progress <fmt>    With --json, also report progress as it goes:
+                              'ndjson', one JSON object per line, the summary
+                              last. For a program driving fujimm; the human
+                              progress bar needs no flag.
       -v, --verbose           Per-file detail, including the date source
       -q, --quiet             Errors only
       -h, --help              This help

@@ -20,17 +20,26 @@ The CLI stays the product. The app makes it usable without a terminal:
 
 | | |
 |---|---|
-| CLI | **1.1.1** released (tag `v1.1.1`, `main` at `1b5f79c`). |
-| Branch `phase-1-hygiene` | 3 commits on top of `main`, pushed, **CI green**, not merged: `8d7a1e3` stops linking CoreServices and DiskArbitration (nothing imports them), `88ceab0` install.sh preflight, honest `~/.local/bin` fallback, shadowing warning, `bash -n` in CI, `051589f` restores `CHANGELOG.md`. Next step: merge it into `main`. |
-| CI | Red on `main` from `1b5f79c` (19 September) to now: that commit deleted `CHANGELOG.md`, which `HelpTests.testVersionMatchesTheChangelog` reads. Fixed on `phase-1-hygiene` (`051589f`, 34/34 tests on CI); `main` turns green when that branch is merged. |
-| App | Phase 0 done on `feature/menubar-app`: design kit, demo data, live engine for list and status, snapshot renderer, final panel design (4 December). Import progress waits for CLI phase 1. |
+| CLI | **1.2.0** on `feature/cli-progress`: `byDay` and `--progress ndjson`, 58 tests. Not tagged; 1.1.1 is still the released version. |
+| CI | Green on `main` again. `CHANGELOG.md` was restored by `phase-1-hygiene`, now merged: it is what `HelpTests.testVersionMatchesTheChangelog` reads, and deleting it in `1b5f79c` (19 September) is what had kept `main` red for eleven weeks. |
+| App | Phase 0 done on `feature/menubar-app`: design kit, demo data, live engine for list and status, snapshot renderer, final panel design. `FujimmBarTests` (40 tests) pins the app's half of the CLI contract. The import *progress* path decodes that contract but has not run against a real import yet. |
 
-With `--live`, the mockup runs fujimm and diskutil for real. Checked on
-macOS 27.2 with fujimm 1.1.1 and **no card in the reader**: `--list --json`
-is read correctly (no card) and removable volumes are listed through
-diskutil. **Not yet exercised with a card**: the dry-run status, mount,
-unmount, eject and import paths. That is the first thing to test in phase 1
-(`swift run FujimmBar --probe --live` with a card inserted).
+With `--live`, the mockup runs fujimm and diskutil for real. Exercised on
+macOS 27.2 against a stand-in card — a Fujifilm-shaped tree turned into a
+disk image and attached, no card being in the reader — and the **dry-run
+status path works end to end**: the card is detected as Fujifilm, and the
+state, the hero figure and the per-day strip all come from the binary's
+summary.
+
+**Still not exercised with real hardware**: mount, unmount, eject and a real
+import. A disk image cannot stand in for those: `DiskutilService` filters out
+`BusProtocol == "Disk Image"` on purpose, so such a volume pairs with no
+device at all and `--probe` prints `disk=?` for it. They need a card — the
+live test listed under "Phases", phase 2.
+
+Attach a stand-in **without** `-nobrowse`: `Volumes.detectCards` passes
+`.skipHiddenVolumes` to `mountedVolumeURLs`, so a `-nobrowse` volume is
+invisible to `--list` even though `--source` reads it happily.
 
 ## Architecture
 
@@ -121,9 +130,15 @@ before that.
   could not be read.
 - Adding `--verify` to a dry run makes "already there" hash-based.
 - **No progress in `--json` mode.** `Term.status` writes only to a TTY, so a
-  calling app sees nothing until the final summary.
+  calling app sees nothing until the final summary. This is what 1.2.0's
+  `--progress ndjson` answers.
 
-### Proposed for phase 1 (additive: schemaVersion stays 1)
+### Added in 1.2.0 (additive: schemaVersion stays 1)
+
+Both are implemented and tested (`Tests/fujimmTests/ByDayTests.swift`,
+`ProgressTests.swift`) and documented in the README under "Machine-readable
+output". `schemaVersion` stays 1, every existing key keeps its name, type and
+meaning, and the `nothing-to-import` and `--list` shapes are untouched.
 
 **`byDay` in the summary**, so the panel can show which days are safe:
 
@@ -140,13 +155,35 @@ Without the flag, output is byte-for-byte unchanged.
 {"event":"progress","index":60,"total":144,"file":"2026-08-05/Photos/DSCF6892.RAF","bytesDone":3420000000,"bytesTotal":12600000000,"rate":123700000,"eta":124}
 ```
 
-- emitted on every file boundary and at most every ~100 ms within a file;
-- `rate` in bytes per second, `eta` in seconds, both optional;
-- SIGINT behaviour unchanged: partial file removed, summary printed, exit 130.
+- a line as each file *starts*, so `file` always names the file in flight,
+  plus at most one about every ~100 ms while that file copies;
+- `rate` in bytes per second, `eta` in seconds, both omitted while there is
+  nothing yet to divide by;
+- `--progress` without `--json` is a usage error, exit 2. Refused rather than
+  ignored: a caller that asked for progress and got a silent run would wait
+  for lines that are never coming;
+- without the flag, stdout is byte-for-byte what 1.1.1 printed;
+- SIGINT behaviour unchanged — partial file removed, summary printed, exit 130
+  — and now tested: `Harness.runInterrupted` sends the signal on the first
+  progress line, which is what finally made "the copy has started" observable
+  from outside.
 
-The app already decodes both (`CLIEngine.decode(line:)`, `DayBucket(entry:)`)
-and detects `--progress` support from `--help`, so a 1.1.1 binary keeps
-working with a frozen progress bar.
+Two details that are contract and easy to lose:
+
+- **`byDay.planned` and `byDay.skipped` are the top-level keys of the same
+  name split by day**, not a second definition. The breakdown therefore always
+  sums to the header, and a real run reports `planned: 0` for every day —
+  nothing is left planned once the copying has happened, and what failed is in
+  `failures`. So `planned == 0` means "this day is safe" only of a dry run,
+  which is the only place `BarStore.days(from:)` reads it.
+- **`bytes` is every scanned byte of that day**, planned or already there;
+  `plannedBytes` is the planned subtotal.
+
+The app decodes both (`CLIEngine.decode(line:)`, `DayBucket(entry:)`) and
+detects `--progress` support from `--help`, so a 1.1.1 binary keeps working
+with a frozen progress bar. `swift run FujimmBar --probe --live` prints each
+day's state, which is the quickest way to see whether the fujimm it found is
+new enough: against 1.1.1 every day reads "Not checked".
 
 ## Final design (4 December 2026)
 
@@ -220,11 +257,10 @@ screen and the swipe gesture by hand. Run `swift run FujimmBar` to see both.
 **Phase 0: design and skeleton.** Done. `App/` package, GlassMenuKit,
 Weather replica, FujimmBar on demo data, live list and status, snapshots.
 
-**Phase 1: CLI, release 1.2.0.**
-CI is green again on `phase-1-hygiene` (CHANGELOG.md restored). Then
-`byDay`, `--progress ndjson`, tests in `Tests/fujimmTests` (progress lines
-parse, the summary is still the last line, exit codes unchanged, no progress
-without the flag), `--help` and README. Run `swift test`.
+**Phase 1: CLI, release 1.2.0.** Done, on `feature/cli-progress`: `byDay`,
+`--progress ndjson`, 24 new tests in `Tests/fujimmTests`, `--help`, the
+README's "Machine-readable output" section and the CHANGELOG entry. Not
+tagged — cutting the release is the author's.
 
 **Phase 2: a real app.**
 - `scripts/bundle-app.sh`: `swift build -c release`, then assemble
@@ -238,7 +274,12 @@ without the flag), `--help` and README. Run `swift test`.
   import finished or failed.
 - Automatic import on insertion, opt-in, off by default.
 - String Catalog, English and French.
-- CI job building `App/` on a macOS 26 runner.
+- Live test with a real card: insert, status, mount, unmount, eject with and
+  without a full backup, import with progress, stop mid-import and resume.
+  This is the part no fixture can stand in for.
+
+The CI job building `App/` on a `macos-26` runner is already in
+`.github/workflows/ci.yml`.
 
 **Phase 3 (optional, not in the final design): preview.**
 - Thumbnails of the latest shots, through ImageIO
@@ -260,6 +301,13 @@ without the flag), `--help` and README. Run `swift test`.
 4. **Interface in English and French**, English being the source language
    like the CLI; the app follows the Mac's language.
 5. **Name:** FujimmBar, as a working name.
+6. **`byDay` carries no `copied` or `failed`** (1.2.0). The panel asks "is
+   this day safe?", and it asks that of a dry run; every key added to a
+   contract is one that can never be removed. A real run's outcome is in the
+   top-level counts and in `failures`.
+7. **No `--by-day` flag** (1.2.0). The figures cost one pass over items
+   already in memory, and a flag the app would always pass is not an option,
+   it is the contract.
 
 ## Running the mockup
 

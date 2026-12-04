@@ -13,9 +13,9 @@ final class HelpTests: XCTestCase {
         "--all-cards", "--date-format", "--dest", "--destination", "--dry-run",
         "--eject", "--fail-on-empty", "--flat", "--help", "--json", "--list",
         "--only", "--other", "--other-dir", "--overwrite", "--photos-dir",
-        "--quiet", "--since", "--source", "--timezone", "--tz", "--until",
-        "--verbose", "--verify", "--version", "--video-date", "--videos-dir",
-        "--yes",
+        "--progress", "--quiet", "--since", "--source", "--timezone", "--tz",
+        "--until", "--verbose", "--verify", "--version", "--video-date",
+        "--videos-dir", "--yes",
     ]
 
     func testEveryAcceptedFlagAppearsInHelp() throws {
