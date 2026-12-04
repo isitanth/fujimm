@@ -16,13 +16,13 @@ The CLI stays the product. The app makes it usable without a terminal:
 - **Stay in step with the terminal**: every action is a fujimm invocation, so
   anything the panel does can be done (and scripted) with the CLI.
 
-## Status: 3 December 2026
+## Status: 4 December 2026
 
 | | |
 |---|---|
 | CLI | **1.1.1** released (tag `v1.1.1`, `main` at `1b5f79c`). |
-| Branch `phase-1-hygiene` | 2 commits on top of `main`, pushed, not merged: `8d7a1e3` stops linking CoreServices and DiskArbitration (nothing imports them), `88ceab0` install.sh preflight, honest `~/.local/bin` fallback, shadowing warning, `bash -n` in CI. |
-| CI | **Red on `main` since `1b5f79c` (19 September).** That commit deleted `CHANGELOG.md`, and `HelpTests.testVersionMatchesTheChangelog` reads it to check `--version`. Every branch built on `main` inherits the failure, `swift test` included. To fix first in phase 1: restore the file, or give the test another source of truth. |
+| Branch `phase-1-hygiene` | 3 commits on top of `main`, pushed, **CI green**, not merged: `8d7a1e3` stops linking CoreServices and DiskArbitration (nothing imports them), `88ceab0` install.sh preflight, honest `~/.local/bin` fallback, shadowing warning, `bash -n` in CI, `051589f` restores `CHANGELOG.md`. Next step: merge it into `main`. |
+| CI | Red on `main` from `1b5f79c` (19 September) to now: that commit deleted `CHANGELOG.md`, which `HelpTests.testVersionMatchesTheChangelog` reads. Fixed on `phase-1-hygiene` (`051589f`, 34/34 tests on CI); `main` turns green when that branch is merged. |
 | App | Phase 0 done on `feature/menubar-app`: design kit, demo data, live engine for list and status, snapshot renderer, final panel design (4 December). Import progress waits for CLI phase 1. |
 
 With `--live`, the mockup runs fujimm and diskutil for real. Checked on
@@ -221,7 +221,7 @@ screen and the swipe gesture by hand. Run `swift run FujimmBar` to see both.
 Weather replica, FujimmBar on demo data, live list and status, snapshots.
 
 **Phase 1: CLI, release 1.2.0.**
-First make CI green again (see Status: the missing `CHANGELOG.md`). Then
+CI is green again on `phase-1-hygiene` (CHANGELOG.md restored). Then
 `byDay`, `--progress ndjson`, tests in `Tests/fujimmTests` (progress lines
 parse, the summary is still the last line, exit codes unchanged, no progress
 without the flag), `--help` and README. Run `swift test`.
@@ -234,23 +234,32 @@ without the flag), `--help` and README. Run `swift test`.
 - Login item with `SMAppService.mainApp`; Settings toggle wired.
 - DiskArbitration session replacing the 20 s poll (disk appeared,
   disappeared, description changed).
-- Notifications: card inserted (with its state), import finished or failed.
+- Notifications: card inserted (with its state and a Back up action),
+  import finished or failed.
+- Automatic import on insertion, opt-in, off by default.
 - String Catalog, English and French.
 - CI job building `App/` on a macOS 26 runner.
 
-**Phase 3: preview and automation.**
-- "Latest shots" row: thumbnails from the card through ImageIO
+**Phase 3 (optional, not in the final design): preview.**
+- Thumbnails of the latest shots, through ImageIO
   (`CGImageSourceCreateThumbnailAtIndex` reads the JPEG embedded in RAF
-  without decoding the raw data) or QuickLook Thumbnailing.
-- Opt-in automatic import when a known card is inserted.
+  without decoding the raw data). It needs the CLI to say which file belongs
+  to which day (a per-day file list in the JSON), since the day rule lives
+  in the CLI and the app must not duplicate it.
 
-## Open questions
+## Decisions taken (4 December 2026)
 
-1. Ship fujimm inside the app (version locked, recommended) or use the
-   installed one (`~/.local/bin`)? The engine already looks in both.
-2. Automatic import on insertion: opt-in, off by default?
-3. App name: FujimmBar for now.
-4. UI language: English like the CLI plus a French catalog, or French first?
+1. **CI:** `CHANGELOG.md` is restored (it is what `HelpTests` checks
+   `--version` against) and stays maintained, one entry per release.
+2. **The app ships its own fujimm**, embedded in the bundle and version
+   locked with it. The terminal keeps its own install; `FUJIMM_PATH`
+   overrides for development.
+3. **Automatic import is opt-in**, off by default. On insertion the app
+   notifies with the card's state and a "Back up" action. When the setting
+   is on, it imports but never ejects on its own.
+4. **Interface in English and French**, English being the source language
+   like the CLI; the app follows the Mac's language.
+5. **Name:** FujimmBar, as a working name.
 
 ## Running the mockup
 
