@@ -36,6 +36,9 @@ public struct PanelSection<Content: View>: View {
 /// A small round button for the accessory slot of a `ListRow`
 /// (eject, mount, stop…).
 public struct RowActionButton: View {
+    @Environment(\.glassMenuTheme) private var theme
+    @Environment(\.isPanelSnapshot) private var isSnapshot
+    @Environment(\.isEnabled) private var isEnabled
     @State private var isHovering = false
     private let icon: PanelIcon
     private let help: String
@@ -50,13 +53,58 @@ public struct RowActionButton: View {
     public var body: some View {
         Button(action: action) {
             PanelIconView(icon, size: 11)
-                .frame(width: 22, height: 22)
-                .background(Circle().fill(Color.primary.opacity(isHovering ? 0.22 : 0.1)))
+                .frame(width: 24, height: 24)
+                .background { background }
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .help(help)
         .onHover { isHovering = $0 }
+        .opacity(isEnabled ? 1 : 0.4)
+    }
+
+    /// Interactive Liquid Glass on macOS 26+, a soft disc before.
+    @ViewBuilder
+    private var background: some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *), theme.usesLiquidGlass, !isSnapshot {
+            Circle()
+                .fill(Color.clear)
+                .glassEffect(.regular.interactive(), in: Circle())
+        } else {
+            Circle().fill(Color.primary.opacity(isHovering ? 0.22 : 0.12))
+        }
+        #else
+        Circle().fill(Color.primary.opacity(isHovering ? 0.22 : 0.12))
+        #endif
+    }
+}
+
+public extension View {
+    /// Groups related rows on a soft rounded surface inside the panel (the
+    /// "module" look of Control Center). Content keeps the panel's margins;
+    /// the surface extends past them by the row highlight inset.
+    func panelPlatter(isHighlighted: Bool = false) -> some View {
+        modifier(PanelPlatter(isHighlighted: isHighlighted))
+    }
+}
+
+private struct PanelPlatter: ViewModifier {
+    @Environment(\.glassMenuTheme) private var theme
+    let isHighlighted: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.vertical, 10)
+            .background {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color.white.opacity(isHighlighted ? 0.10 : 0.06))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5)
+                    )
+                    .padding(.horizontal, theme.rowHighlightInset)
+            }
     }
 }
 

@@ -29,6 +29,10 @@ public struct GlassMenuTheme: Sendable {
     /// the pre-26 material look everywhere (and lets AppKit's
     /// `cacheDisplay` capture the panel, which glass layers defeat).
     public var usesLiquidGlass = true
+    /// Tint laid over the card's glass. `Color.black.opacity(0.3)` gives a
+    /// darker, more blurred-looking glass that keeps white text readable on
+    /// any wallpaper. nil is the system's plain glass.
+    public var glassTint: Color?
 
     /// Section header tint ("Other Places" in Weather).
     public var accent: Color = Color(red: 1.0, green: 0.56, blue: 0.47)

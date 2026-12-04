@@ -23,7 +23,7 @@ The CLI stays the product. The app makes it usable without a terminal:
 | CLI | **1.1.1** released (tag `v1.1.1`, `main` at `1b5f79c`). |
 | Branch `phase-1-hygiene` | 2 commits on top of `main`, pushed, not merged: `8d7a1e3` stops linking CoreServices and DiskArbitration (nothing imports them), `88ceab0` install.sh preflight, honest `~/.local/bin` fallback, shadowing warning, `bash -n` in CI. |
 | CI | **Red on `main` since `1b5f79c` (19 September).** That commit deleted `CHANGELOG.md`, and `HelpTests.testVersionMatchesTheChangelog` reads it to check `--version`. Every branch built on `main` inherits the failure, `swift test` included. To fix first in phase 1: restore the file, or give the test another source of truth. |
-| App | Phase 0 done on `feature/menubar-app`: design kit, demo data, live engine for list and status, snapshot renderer, five candidate layouts (4 December). Import progress waits for CLI phase 1. |
+| App | Phase 0 done on `feature/menubar-app`: design kit, demo data, live engine for list and status, snapshot renderer, final panel design (4 December). Import progress waits for CLI phase 1. |
 
 With `--live`, the mockup runs fujimm and diskutil for real. Checked on
 macOS 27.2 with fujimm 1.1.1 and **no card in the reader**: `--list --json`
@@ -148,45 +148,72 @@ The app already decodes both (`CLIEngine.decode(line:)`, `DayBucket(entry:)`)
 and detects `--progress` support from `--help`, so a 1.1.1 binary keeps
 working with a frozen progress bar.
 
-## Candidate layouts (to choose from)
+## Final design (4 December 2026)
 
-Five panels share one store, one engine and the same actions; only the
-arrangement differs, so whichever is chosen becomes the app and the other
-four are deleted. Switch between them with ⌘L in the panel, the Settings
-picker, or `--layout a…e`. `swift run FujimmBar --snapshot <dir>` writes
-`candidates.png`, the five side by side.
+Chosen from five candidates (still in commit `25716b8` if one is needed
+again): **E · Volumes** as the base, with two pieces of **A · Weather**, the
+swipeable strip of shooting days and the folding list of other volumes.
 
-The jobs the panel has to do, in order of frequency:
+```
+┌──────────────────────────────────────────┐
+│ Volumes                              (↻) │  where the backup goes, free space
+│ Backup on Samsung T7 · 612 GB free       │
+│ ╭──────────────────────────────────────╮ │
+│ │ ▣ Untitled                       (⏏) │ │  card platter
+│ │   Fujifilm card · 22 GB of 128 GB    │ │
+│ │ ▬▬▬▬▬────────────────────────────    │ │  capacity
+│ │ (◐ Partly backed up) 41 %  (↓ Back up)│ │  state + its one action
+│ │ 101 of 245 files saved · 13 GB to copy│ │  (import: progress bar + file, rate, ETA)
+│ │ ──────────────────────────────────── │ │
+│ │ 19 juil. 27 juil. 3 août 4 août 5 août│ │  days, five per page, swipe
+│ │    ✓        ✓       ✓      ◐      ◌  │ │  right-click a day: back up that day
+│ │  3,1 GB  142 MB   3 GB  2,7 GB  12 GB │ │
+│ │              ‹ • ● ›                 │ │
+│ ╰──────────────────────────────────────╯ │
+│ Other volumes                          ˅ │
+│ ▤ Samsung T7                         (⏏) │  same anatomy, one line shorter
+│   Backup disk · 388 GB of 1 TB           │
+│ ▤ NO NAME                       (Mount)  │
+│   Not mounted · 64 GB                    │
+│ ──────────────────────────────────────── │
+│ Open backup folder                    ⌘O │
+│ Settings…                             ⌘, │
+│ Quit                                  ⌘Q │
+└──────────────────────────────────────────┘
+```
 
-1. **Is the card in the reader safe?** Answered on insertion, before anything else.
-2. **Back it up**, then forget about it until it is done.
-3. **Eject**, or mount and unmount any removable volume.
-4. **Which days are on it, and which are already safe?** The calendar question.
-5. Look at the shots before deciding (needs thumbnails, phase 3).
+What was harmonised, and why:
 
-| | Layout | Answers first | Swipe | Strong at | Weak at |
-|---|---|---|---|---|---|
-| A | **Weather**: the first mockup | 1, then 4 | day strip, 5 days per page | everything visible at once, closest to the system look | tallest panel; days are small |
-| B | **Calendar**: month grid | 4 | month to month | cards spanning weeks; backing up one day alone | needs `byDay` from the CLI to be useful |
-| C | **Filmstrip**: one card per day | 5, 4 | day to day | the most photographic; per-day decisions | worthless without real thumbnails |
-| D | **Essential**: one verdict, one ring | 1, 2 | card to card | insert → back up → eject in two clicks | browsing days |
-| E | **Volumes**: Disk Utility shortcut | 3 | none | mounting and ejecting anything | backup detail is one level down |
+- **One row anatomy for every volume.** Glyph in a 26 pt column, name over
+  one line of detail, action on the right. In candidate A the other volumes
+  had the glyph on the right and the size in a value column; they now read
+  exactly like the card, so the eye scans one column of names.
+- **One shape language for actions.** A glyph-only action is a glass circle
+  (eject, refresh); a word is a glass capsule (Back up, Stop, Mount). The
+  only filled, coloured control is the one that starts a backup.
+- **Grouping by surface, not by lines.** The card and everything about it
+  (capacity, state, progress, days) sit on one platter; hairlines inside the
+  panel were removed where an edge already separates. One divider remains,
+  above the commands.
+- **Colour means state, everywhere.** Green backed up, yellow partly,
+  orange not yet, cyan in progress, the same in the chip, the days and the
+  menu bar. Salmon is reserved for section headers.
+- **Dark glass.** The card is Liquid Glass tinted black at 42 %
+  (`GlassMenuTheme.glassTint`) and the panel forces the dark appearance, so
+  white text stays readable over any wallpaper, light or dark mode. Buttons
+  are interactive glass on macOS 26 and later.
+- **Safety is visible.** Eject is dimmed on the card and on the backup disk
+  while an import runs; ejecting a card that is not fully backed up still
+  asks first.
+- **Per-day backup is one right-click away** on a day in the strip
+  (`fujimm --since D --until D`), without adding a control to the strip.
 
-**Per-day backup.** B and C add "Back up this day", which runs
-`fujimm --since D --until D`. It is the reason a calendar is worth having:
-import Monday's shots for a client now, the rest tonight. The CLI's eject
-gate then refuses to eject (other days are still on the card), so a
-single-day import never passes `--eject`.
-
-**Swipe.** `SwipePager` (GlassMenuKit) is a paging horizontal `ScrollView`:
-a two-finger trackpad swipe moves one page and snaps; chevrons and dots
-serve a mouse. Checked so far: it lays out and opens on the right page in a
-real AppKit window (`--window-snapshot`). Not yet checked by hand: the
-swipe feel itself, in the menu bar panel.
-
-A combination is possible and probably right: D's verdict as the top of the
-panel, B's calendar or A's strip below it, E's volume rows in place of
-"Other devices".
+How it was checked: `--snapshot` renders every state on simulated glass
+(the wallpaper blurred and tinted in plain SwiftUI, since `ImageRenderer`
+cannot draw real glass); `--window-snapshot` renders through a real AppKit
+window, which is where the scroll-view pager is exercised (with glass off:
+glass layers defeat `cacheDisplay`). Not checked: the real Liquid Glass on
+screen and the swipe gesture by hand. Run `swift run FujimmBar` to see both.
 
 ## Phases
 
@@ -232,9 +259,8 @@ cd App
 swift run FujimmBar                        # demo data, no card needed
 swift run FujimmBar --live                 # the real fujimm and diskutil
 swift run FujimmBar --probe --live         # print what the live engine sees
-swift run FujimmBar --snapshot /tmp/shots  # each layout and state as PNG, plus candidates.png
-swift run FujimmBar --layout calendar      # open on one candidate (a…e)
-swift run FujimmBar --window-snapshot /tmp/shots  # layouts through a real AppKit window
+swift run FujimmBar --snapshot /tmp/shots  # every state on simulated glass, plus final.png
+swift run FujimmBar --window-snapshot /tmp/shots  # every state through a real AppKit window
 swift run GlassMenuDemo                    # the Weather replica
 open Package.swift                         # Xcode, with #Preview canvases
 ```

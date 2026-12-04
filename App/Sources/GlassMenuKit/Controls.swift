@@ -126,6 +126,9 @@ public struct PrimaryActionButton: View {
 
 /// A small capsule button that fits inside a row: "Mount", "Back up".
 public struct PillButton: View {
+    @Environment(\.glassMenuTheme) private var theme
+    @Environment(\.isPanelSnapshot) private var isSnapshot
+    @Environment(\.isEnabled) private var isEnabled
     @State private var isHovering = false
     private let title: String
     private let icon: PanelIcon
@@ -147,17 +150,35 @@ public struct PillButton: View {
                     .font(.system(size: 11, weight: .semibold))
                     .lineLimit(1)
             }
-            .padding(.horizontal, 9)
-            .frame(height: 22)
+            .padding(.horizontal, 10)
+            .frame(height: 24)
             .foregroundStyle(tint == nil ? Color.primary : Color.white)
-            .background(
-                Capsule().fill(tint.map { $0.opacity(isHovering ? 1 : 0.85) }
-                    ?? Color.primary.opacity(isHovering ? 0.22 : 0.12))
-            )
+            .background { background }
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .onHover { isHovering = $0 }
+        .opacity(isEnabled ? 1 : 0.4)
+    }
+
+    /// Interactive Liquid Glass on macOS 26+ (tinted when `tint` is set), a
+    /// plain capsule before and in snapshots.
+    @ViewBuilder
+    private var background: some View {
+        let fill = tint.map { $0.opacity(isHovering ? 1 : 0.85) } ?? Color.primary.opacity(isHovering ? 0.22 : 0.12)
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *), theme.usesLiquidGlass, !isSnapshot {
+            if let tint {
+                Capsule().fill(Color.clear).glassEffect(.regular.tint(tint).interactive(), in: Capsule())
+            } else {
+                Capsule().fill(Color.clear).glassEffect(.regular.interactive(), in: Capsule())
+            }
+        } else {
+            Capsule().fill(fill)
+        }
+        #else
+        Capsule().fill(fill)
+        #endif
     }
 }
 

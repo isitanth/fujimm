@@ -11,8 +11,7 @@ skeleton with fujimm content.
 swift run FujimmBar                        # demo data, no card needed
 swift run FujimmBar --live                 # the real fujimm binary and diskutil
 swift run FujimmBar --probe --live         # headless: print what the engine sees
-swift run FujimmBar --snapshot /tmp/shots  # every layout and state as PNG
-swift run FujimmBar --layout b             # open on a candidate layout (a…e)
+swift run FujimmBar --snapshot /tmp/shots  # every state on simulated glass, plus final.png
 swift run GlassMenuDemo                    # the Weather replica
 open Package.swift                         # Xcode, with #Preview canvases
 ```
@@ -30,21 +29,23 @@ repository root still builds fujimm alone, with no SwiftUI.
 | City rows | `ListRow` | title, `PanelIcon`, value, `action`, `accessory`, `.contextMenu` |
 | "Other Places ˅" | `DisclosureSection` | title, rows inside |
 | "Open Weather" | `FooterRow` | title, optional icon, `KeyboardShortcut` |
-| Glass card | `GlassPanel` | `.glassCard`, `.material`, `.system`, `.flat(Color)` |
+| Glass card | `GlassPanel` | `.glassCard` (tinted by `GlassMenuTheme.glassTint`), `.material`, `.system`, `.flat(Color)`, `.simulatedGlass` |
+| Grouping surface | `.panelPlatter()` | wraps any rows |
 | Hairlines, free content | `PanelDivider`, `PanelSection` | |
-| (new) swipeable pages | `SwipePager`, `PagerControls`, `PageDots` | page count, index binding, page builder |
-| (new) month grid | `MonthCalendar` | months, `[day key: CalendarMark]`, selection |
-| (new) verdict ring | `RingGauge` | value, gradient, centre content |
-| (new) buttons and chips | `PrimaryActionButton`, `PillButton`, `StatusChip` | title, icon, tint |
-| (new) one-line header | `CompactHeader` | title, subtitle, value, chip |
+| Swipeable pages | `SwipePager`, `PagerControls`, `PageDots` | page count, index binding, page builder |
+| Month grid | `MonthCalendar` | months, `[day key: CalendarMark]`, selection |
+| Verdict ring | `RingGauge` | value, gradient, centre content |
+| Buttons and chips | `PrimaryActionButton`, `PillButton`, `RowActionButton`, `StatusChip` | title, icon, tint (glass on macOS 26+) |
+| One-line header | `CompactHeader` | title, subtitle, value, chip |
 
 Icons are values (`PanelIcon.symbol`, `.multicolor`, `.tinted`, `.palette`,
 `.pulsing`, `.asset`), so models carry them and views stay dumb. Sizes and
 fonts are in `GlassMenuTheme`; override per panel with `.glassMenuTheme(_:)`.
 
-`PanelSnapshot` renders any panel to PNG without a window. Glass and
-materials do not render there, so snapshots use `.flat(...)` on a
-`SnapshotBackdrop`.
+`PanelSnapshot` renders any panel to PNG without a window. Real glass and
+materials do not render there: put the panel in a `GlassPreviewStage` with
+`background: .simulatedGlass` to get the wallpaper blurred and tinted behind
+it, an approximation good enough to judge the look.
 
 To use the kit in another project, see
 [`docs/claude-code/glassmenukit-integration.md`](../docs/claude-code/glassmenukit-integration.md).
@@ -63,10 +64,9 @@ Sources/FujimmBar/
 │   └── MockWorld.swift      demo cards and disks
 ├── Store/BarStore.swift     state, refresh triggers, actions
 └── Views/
-    ├── FujimmPanel.swift    shows the selected layout
-    ├── PanelLayout.swift    the five candidates
-    ├── Layouts/             Weather, Calendar, Filmstrip, Essential, Volumes
-    ├── SharedSections.swift rows, devices, footer, day detail, eject flow
+    ├── FujimmPanel.swift    the panel: header, card platters, other volumes, commands
+    ├── CardPlatter.swift    one card: capacity, state, progress, swipeable days
+    ├── PanelChrome.swift    header, volume rows, footer, menus, eject confirmation
     ├── Presentation.swift   wording and glyphs for every state
     └── SettingsView.swift
 ```

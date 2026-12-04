@@ -20,8 +20,6 @@ final class BarStore {
     var destination: URL
     var verify: Bool
     var ejectAfterImport: Bool
-    /// Which candidate panel is shown (see PanelLayout).
-    var layout: PanelLayout
     /// The volume the backup folder lives on, and its free space.
     private(set) var destinationInfo: DestinationInfo?
 
@@ -56,9 +54,6 @@ final class BarStore {
         destination = defaults.string(forKey: Keys.destination).map { URL(fileURLWithPath: $0) } ?? fallback
         verify = defaults.bool(forKey: Keys.verify)
         ejectAfterImport = defaults.bool(forKey: Keys.ejectAfterImport)
-        layout = PanelLayout.fromLaunchArguments()
-            ?? defaults.string(forKey: Keys.layout).flatMap(PanelLayout.init(rawValue:))
-            ?? .weather
         destinationInfo = DestinationInfo(for: destination)
     }
 
@@ -92,7 +87,9 @@ final class BarStore {
         cards.first { $0.id == selectedID } ?? cards.first
     }
 
-    var isImporting: Bool { importTask != nil }
+    var isImporting: Bool {
+        importTask != nil || cards.contains { $0.state.isImporting }
+    }
 
     var menuBarSymbol: String {
         if cards.contains(where: { $0.state.isImporting }) { return "arrow.down.circle" }
@@ -303,6 +300,13 @@ final class BarStore {
     }
 
     /// The day's folder in the backup, when it exists (default --date-format).
+    /// Whether `device` holds the backup folder (its eject is disabled
+    /// during an import).
+    func isDestination(_ device: RemovableDevice) -> Bool {
+        if let mount = device.mountPoint, destination.path.hasPrefix(mount + "/") { return true }
+        return destinationInfo?.volumeName == device.name
+    }
+
     func revealBackup(day: String) {
         let folder = destination.appendingPathComponent(day)
         if FileManager.default.fileExists(atPath: folder.path) {
@@ -312,14 +316,6 @@ final class BarStore {
         }
     }
 
-    // MARK: Layout
-
-    func cycleLayout() {
-        let all = PanelLayout.allCases
-        layout = all[(all.firstIndex(of: layout)! + 1) % all.count]
-        UserDefaults.standard.set(layout.rawValue, forKey: Keys.layout)
-    }
-
     // MARK: Preferences
 
     func savePreferences() {
@@ -327,7 +323,6 @@ final class BarStore {
         defaults.set(destination.path, forKey: Keys.destination)
         defaults.set(verify, forKey: Keys.verify)
         defaults.set(ejectAfterImport, forKey: Keys.ejectAfterImport)
-        defaults.set(layout.rawValue, forKey: Keys.layout)
         destinationInfo = DestinationInfo(for: destination)
         Task { await refresh() }
     }
@@ -336,7 +331,6 @@ final class BarStore {
         static let destination = "destinationPath"
         static let verify = "verify"
         static let ejectAfterImport = "ejectAfterImport"
-        static let layout = "panelLayout"
     }
 
     // MARK: Helpers
@@ -362,23 +356,35 @@ final class BarStore {
 // MARK: - Previews and snapshots
 
 enum PreviewScenario: String, CaseIterable {
-    case partial, importing, backedUp = "backed-up", noCard = "no-card"
+    case partial, importing, backedUp = "backed-up", twoCards = "two-cards", noCard = "no-card"
+
+    var label: String {
+        switch self {
+        case .partial: "Partly backed up"
+        case .importing: "Importing"
+        case .backedUp: "Backed up"
+        case .twoCards: "Two cards"
+        case .noCard: "No card"
+        }
+    }
 }
 
 extension BarStore {
     /// A store frozen in one state, for #Preview and --snapshot.
-    static func preview(_ scenario: PreviewScenario, layout: PanelLayout = .weather) -> BarStore {
+    static func preview(_ scenario: PreviewScenario) -> BarStore {
         let world = MockWorld()
         let store = BarStore(
             engine: world, disks: world, isLive: false,
             engineDescription: "Preview", isPreview: true
         )
-        store.layout = layout
         // A fixed destination, so snapshots do not depend on this Mac's disk.
         store.destinationInfo = DestinationInfo(volumeName: "Samsung T7", freeSpace: 612_400_000_000)
         let destination = store.destination
-        let sample = MockWorld.sample
-        let devices = sample.map(\.device)
+        var sample = MockWorld.sample
+        if scenario == .twoCards, let i = sample.firstIndex(where: { $0.device.name == "NO NAME" }) {
+            sample[i].device.mountPoint = "/Volumes/NO NAME"
+            sample[i].device.freeSpace = sample[i].card?.free
+        }
         let mountedCards = sample.filter { $0.device.isMounted && $0.card != nil }
 
         func item(_ volume: MockWorld.Volume) -> CardItem {
@@ -390,7 +396,7 @@ extension BarStore {
         }
 
         switch scenario {
-        case .partial:
+        case .partial, .twoCards:
             store.cards = mountedCards.map(item)
         case .importing:
             store.cards = mountedCards.map(item)
@@ -406,9 +412,9 @@ extension BarStore {
         case .noCard:
             store.cards = []
         }
-        // Mounted camera cards are cards, not "other devices", whether or not
+        // Mounted camera cards are cards, not "other volumes", whether or not
         // this scenario shows them.
-        store.otherDevices = devices.filter { device in
+        store.otherDevices = sample.map(\.device).filter { device in
             !mountedCards.contains { $0.device.identifier == device.identifier }
         }
         store.selectedID = store.cards.first?.id

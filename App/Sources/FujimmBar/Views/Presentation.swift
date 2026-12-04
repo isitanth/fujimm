@@ -163,29 +163,6 @@ extension Gradient {
     ])
 }
 
-extension Fmt {
-    static func date(_ day: String) -> Date? {
-        let parts = day.split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 3 else { return nil }
-        return Calendar.current.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
-    }
-
-    /// "2026-08-04" → "Tuesday 4 August" (in the user's locale).
-    static func longDay(_ day: String) -> String {
-        date(day)?.formatted(.dateTime.weekday(.wide).day().month(.wide)) ?? day
-    }
-
-    /// "2026-08-04" → "4 Aug 2026".
-    static func mediumDay(_ day: String) -> String {
-        date(day)?.formatted(.dateTime.day().month(.abbreviated).year()) ?? day
-    }
-
-    /// "2026-08-04" → "Tuesday".
-    static func weekday(_ day: String) -> String {
-        date(day)?.formatted(.dateTime.weekday(.wide)) ?? ""
-    }
-}
-
 extension BackupState {
     var tint: Color {
         switch self {
@@ -195,33 +172,6 @@ extension BackupState {
         case .importing, .checking: .cyan
         case .failed: .red
         case .empty, .unknown: .secondary
-        }
-    }
-
-    /// The sentence the Essential layout leads with.
-    var verdict: (title: String, detail: String) {
-        switch self {
-        case .notBackedUp(let files, let bytes):
-            ("Nothing on this card is backed up", "\(Fmt.files(files)), \(Fmt.bytes(bytes))")
-        case .partial(let done, let total, let remaining):
-            ("\(Fmt.files(total - done)) not backed up yet",
-             "\(done) of \(total) already in the backup · \(Fmt.bytes(remaining)) to copy")
-        case .backedUp(let files):
-            ("Everything is backed up",
-             "\(Fmt.files(files)), compared by size. Run a deep check before formatting.")
-        case .importing(let p):
-            ("Backing up…", p.total > 0
-                ? "[\(p.index)/\(p.total)] \((p.file as NSString).lastPathComponent) · \(Fmt.rate(p.bytesPerSecond))"
-                    + (p.eta.map { " · \(Fmt.duration($0)) left" } ?? "")
-                : p.file)
-        case .checking:
-            ("Checking the card…", "Comparing it with the backup folder")
-        case .empty:
-            ("This card is empty", "No photos or videos found")
-        case .unknown:
-            ("Not checked yet", "Open the panel again in a moment")
-        case .failed(let message):
-            ("Could not check this card", message)
         }
     }
 }
@@ -251,34 +201,9 @@ extension DayState {
         case .backedUp, .unknown: false
         }
     }
-
-    var mark: CalendarMark {
-        switch self {
-        case .backedUp: CalendarMark(tint: .green, style: .filled)
-        case .partial: CalendarMark(tint: .yellow, style: .filled)
-        case .missing: CalendarMark(tint: .orange, style: .dashed)
-        case .unknown: CalendarMark(tint: .secondary, style: .ring)
-        }
-    }
-}
-
-extension DayBucket {
-    var contentsLine: String {
-        guard let bytes else { return "Per-day detail needs fujimm 1.2 (byDay)" }
-        var parts: [String] = []
-        if photos > 0 { parts.append(photos == 1 ? "1 photo" : "\(photos) photos") }
-        if videos > 0 { parts.append(videos == 1 ? "1 video" : "\(videos) videos") }
-        parts.append(Fmt.bytes(bytes))
-        return parts.joined(separator: " · ")
-    }
 }
 
 extension Gradient {
-    static let ringCoverage = Gradient(colors: [
-        Color(red: 1.00, green: 0.75, blue: 0.20),
-        Color(red: 0.45, green: 0.88, blue: 0.40),
-    ])
-
     static let capacity = Gradient(colors: [
         Color(red: 0.55, green: 0.62, blue: 0.80),
         Color(red: 0.70, green: 0.78, blue: 0.95),

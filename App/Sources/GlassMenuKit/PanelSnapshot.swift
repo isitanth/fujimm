@@ -62,3 +62,67 @@ public struct SnapshotBackdrop: View {
         )
     }
 }
+
+// MARK: - Glass preview
+
+enum GlassPreviewStageSpace {
+    static let name = "GlassMenuKit.glassPreviewStage"
+}
+
+/// A wallpaper with something on it (colour fields and a few bright
+/// diagonal bars, like the steel frame behind the reference capture), so the
+/// blur of `.simulatedGlass` reads as blur. Fixed size, drawn from the top
+/// left, so the stage and every glass card sample the same pixels.
+public struct SnapshotWallpaper: View {
+    public static let size = CGSize(width: 1800, height: 1200)
+
+    public init() {}
+
+    public var body: some View {
+        ZStack(alignment: .topLeading) {
+            SnapshotBackdrop()
+            blob(Color(red: 0.95, green: 0.42, blue: 0.18), 520, at: CGPoint(x: 260, y: 420))
+            blob(Color(red: 0.75, green: 0.20, blue: 0.55), 460, at: CGPoint(x: 820, y: 180))
+            blob(Color(red: 0.20, green: 0.55, blue: 0.85), 560, at: CGPoint(x: 1380, y: 760))
+            blob(Color(red: 0.95, green: 0.62, blue: 0.25), 300, at: CGPoint(x: 1120, y: 1040))
+            ForEach(0..<9, id: \.self) { i in
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(Color(red: 0.98, green: 0.45, blue: 0.20).opacity(0.75))
+                    .frame(width: 24, height: 1500)
+                    .rotationEffect(.degrees(i.isMultiple(of: 2) ? 32 : -28))
+                    .position(x: 120 + CGFloat(i) * 210, y: 600)
+            }
+        }
+        .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
+        .clipped()
+    }
+
+    private func blob(_ color: Color, _ diameter: CGFloat, at point: CGPoint) -> some View {
+        Circle()
+            .fill(color.opacity(0.7))
+            .frame(width: diameter, height: diameter)
+            .blur(radius: 90)
+            .position(point)
+    }
+}
+
+/// Puts panels on `SnapshotWallpaper` and lets `.simulatedGlass` cards blur
+/// what is behind them. For snapshots and #Preview only: the real app uses
+/// `.glassCard`, which the window server draws.
+public struct GlassPreviewStage<Content: View>: View {
+    private let padding: CGFloat
+    private let content: Content
+
+    public init(padding: CGFloat = 36, @ViewBuilder content: () -> Content) {
+        self.padding = padding
+        self.content = content()
+    }
+
+    public var body: some View {
+        content
+            .padding(padding)
+            .background(alignment: .topLeading) { SnapshotWallpaper() }
+            .clipped()
+            .coordinateSpace(.named(GlassPreviewStageSpace.name))
+    }
+}

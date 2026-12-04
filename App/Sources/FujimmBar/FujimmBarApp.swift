@@ -6,9 +6,9 @@ import SwiftUI
 //
 //   swift run FujimmBar                    demo data, no card needed
 //   swift run FujimmBar --live             the fujimm binary + diskutil
-//   swift run FujimmBar --snapshot <dir>   render each panel state to PNG, exit
+//   swift run FujimmBar --snapshot <dir>   every panel state as PNG, on simulated glass
+//   swift run FujimmBar --window-snapshot <dir>   the same through a real AppKit window
 //   swift run FujimmBar --probe [--live]   print what the engine sees, exit
-//   swift run FujimmBar --layout calendar  open on a candidate layout (a…e)
 
 @main
 enum FujimmBarMain {
@@ -85,42 +85,39 @@ struct FujimmBarApp: App {
 
 @MainActor
 enum Snapshots {
-    /// Every layout in two states, the original layout in all four, and a
-    /// side-by-side sheet of the five candidates.
+    /// Every state on simulated glass, one PNG each, plus final.png with the
+    /// states side by side. Real Liquid Glass is drawn by the window server
+    /// and never reaches ImageRenderer; `.simulatedGlass` approximates it
+    /// (wallpaper blurred and tinted) so the look can be judged offline.
     static func write(to directory: URL) -> Int32 {
         _ = NSApplication.shared
-        let flat = GlassPanelBackground.flat(Color(white: 0.24, opacity: 0.9))
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-
-            for layout in PanelLayout.allCases {
-                let scenarios: [PreviewScenario] = layout == .weather
-                    ? PreviewScenario.allCases
-                    : [.partial, .importing]
-                for scenario in scenarios {
-                    let view = FujimmPanel(store: .preview(scenario, layout: layout), background: flat)
-                        .padding(28)
-                        .background(SnapshotBackdrop())
-                    let name = "fujimmbar-\(layout.letter.lowercased())-\(layout.rawValue)-\(scenario.rawValue).png"
-                    try PanelSnapshot.write(view, to: directory.appendingPathComponent(name))
-                    print("wrote \(name)")
+            for scenario in PreviewScenario.allCases {
+                let view = GlassPreviewStage {
+                    FujimmPanel(store: .preview(scenario), background: .simulatedGlass)
                 }
+                let name = "fujimmbar-\(scenario.rawValue).png"
+                try PanelSnapshot.write(view, to: directory.appendingPathComponent(name))
+                print("wrote \(name)")
             }
 
-            let sheet = HStack(alignment: .top, spacing: 22) {
-                ForEach(PanelLayout.allCases, id: \.self) { layout in
-                    VStack(spacing: 12) {
-                        Text(layout.label)
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(.white)
-                        FujimmPanel(store: .preview(.partial, layout: layout), background: flat)
+            let shown: [PreviewScenario] = [.partial, .importing, .backedUp, .noCard]
+            let sheet = GlassPreviewStage(padding: 40) {
+                HStack(alignment: .top, spacing: 30) {
+                    ForEach(shown, id: \.self) { scenario in
+                        VStack(spacing: 14) {
+                            Text(scenario.label)
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .shadow(color: .black.opacity(0.4), radius: 6)
+                            FujimmPanel(store: .preview(scenario), background: .simulatedGlass)
+                        }
                     }
                 }
             }
-            .padding(32)
-            .background(SnapshotBackdrop())
-            try PanelSnapshot.write(sheet, to: directory.appendingPathComponent("candidates.png"), scale: 1.5)
-            print("wrote candidates.png")
+            try PanelSnapshot.write(sheet, to: directory.appendingPathComponent("final.png"), scale: 1.5)
+            print("wrote final.png")
             return 0
         } catch {
             FileHandle.standardError.write("snapshot failed: \(error)\n".data(using: .utf8)!)
@@ -128,26 +125,25 @@ enum Snapshots {
         }
     }
 
-    /// Renders each layout through a real NSHostingView in an off-screen
-    /// window, so the scroll-view pagers draw as they do in the app (the
-    /// ImageRenderer snapshots flatten them). A layout check, not a pixel
-    /// match: no glass, no vibrancy.
+    /// Renders each state through a real NSHostingView in an off-screen
+    /// window, so the scroll-view pager draws as it does in the app. A layout
+    /// check, not a look check: glass layers defeat `cacheDisplay`, so this
+    /// runs with Liquid Glass off and a flat card.
     static func writeHosted(to directory: URL) -> Int32 {
         let app = NSApplication.shared
         app.setActivationPolicy(.prohibited)
-        var noGlass = GlassMenuTheme.standard
+        var noGlass = GlassMenuTheme.fujimm
         noGlass.usesLiquidGlass = false
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            for layout in PanelLayout.allCases {
+            for scenario in PreviewScenario.allCases {
                 let root = FujimmPanel(
-                    store: .preview(.partial, layout: layout),
-                    background: .flat(Color(white: 0.24, opacity: 0.95))
+                    store: .preview(scenario),
+                    background: .flat(Color(white: 0.2, opacity: 0.95)),
+                    theme: noGlass
                 )
                 .padding(20)
                 .background(SnapshotBackdrop())
-                .environment(\.colorScheme, .dark)
-                .glassMenuTheme(noGlass)
                 let host = NSHostingView(rootView: root)
                 host.frame.size = host.fittingSize
                 let window = NSWindow(
@@ -166,7 +162,7 @@ enum Snapshots {
 
                 guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return 1 }
                 host.cacheDisplay(in: host.bounds, to: rep)
-                let name = "hosted-\(layout.letter.lowercased())-\(layout.rawValue).png"
+                let name = "hosted-\(scenario.rawValue).png"
                 try rep.representation(using: .png, properties: [:])?
                     .write(to: directory.appendingPathComponent(name))
                 window.orderOut(nil)
