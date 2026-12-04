@@ -241,6 +241,12 @@ var copiedBytes: Int64 = 0
 var doneBytes: Int64 = 0
 let start = Date()
 
+// Nil unless --progress was given, which is what keeps stdout byte-for-byte
+// what 1.1.1 printed for everybody who did not ask for it.
+let reporter: ProgressReporter? = options.progress == .ndjson
+    ? ProgressReporter(total: allItems.count, totalBytes: totalBytes, start: start)
+    : nil
+
 if !options.dryRun {
     do {
         try FileManager.default.createDirectory(at: options.destination,
@@ -255,6 +261,9 @@ for (index, item) in allItems.enumerated() {
     if copier.interrupted { break }
 
     let label = "[\(index + 1)/\(allItems.count)] \(item.relativeDestination)"
+    // Before the copy, not after: `file` names the file in flight, which is
+    // what a caller displays, and the bytes are those of the files behind it.
+    reporter?.file(index: index + 1, path: item.relativeDestination, bytesDone: doneBytes)
     if !options.quiet && !options.json {
         let elapsed = Date().timeIntervalSince(start)
         let pct = totalBytes > 0 ? Int(Double(doneBytes) * 100 / Double(totalBytes)) : 0
@@ -263,6 +272,9 @@ for (index, item) in allItems.enumerated() {
 
     let record = copier.copy(item, toRoot: options.destination) { chunk in
         doneBytes += chunk
+        // Throttled inside the reporter, so a 40 GB clip still reports while
+        // it copies without one line per 4 MB chunk.
+        reporter?.tick(index: index + 1, path: item.relativeDestination, bytesDone: doneBytes)
         if !options.quiet && !options.json && item.size > 64 * 1024 * 1024 {
             let elapsed = Date().timeIntervalSince(start)
             let pct = totalBytes > 0 ? Int(Double(doneBytes) * 100 / Double(totalBytes)) : 0

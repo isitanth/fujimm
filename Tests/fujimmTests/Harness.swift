@@ -89,6 +89,73 @@ enum Harness {
         )
     }
 
+    /// Run the binary and send it SIGINT as soon as a line of stdout satisfies
+    /// `trigger`, then let it finish.
+    ///
+    /// Ctrl-C was previously untestable: a run over a fixture card ends in
+    /// milliseconds, so a signal sent after `run()` returns arrives after the
+    /// work is done and the exit code is 0. `--progress ndjson` makes "the copy
+    /// has actually started" observable, which is what this synchronises on.
+    static func runInterrupted(
+        _ arguments: [String],
+        onceLineMatches trigger: @escaping (String) -> Bool
+    ) throws -> RunResult {
+        let p = Process()
+        p.executableURL = try binaryURL()
+        p.arguments = arguments
+
+        let out = Pipe(), err = Pipe()
+        p.standardOutput = out
+        p.standardError = err
+        var env = ProcessInfo.processInfo.environment
+        env["NO_COLOR"] = "1"
+        p.environment = env
+
+        let lock = NSLock()
+        var collected = Data()
+        var pending = Data()
+        var signalled = false
+
+        out.fileHandleForReading.readabilityHandler = { handle in
+            let chunk = handle.availableData
+            guard !chunk.isEmpty else { return }
+            var fire = false
+            lock.lock()
+            collected.append(chunk)
+            pending.append(chunk)
+            while let newline = pending.firstIndex(of: 0x0A) {
+                let line = String(decoding: pending[pending.startIndex..<newline], as: UTF8.self)
+                pending.removeSubrange(pending.startIndex...newline)
+                if !signalled, trigger(line) {
+                    signalled = true
+                    fire = true
+                }
+            }
+            lock.unlock()
+            if fire { p.interrupt() }
+        }
+
+        try p.run()
+        p.waitUntilExit()
+        out.fileHandleForReading.readabilityHandler = nil
+        let tail = out.fileHandleForReading.readDataToEndOfFile()
+        let errData = err.fileHandleForReading.readDataToEndOfFile()
+
+        lock.lock()
+        collected.append(tail)
+        let stdout = collected
+        let didSignal = signalled
+        lock.unlock()
+
+        XCTAssertTrue(didSignal, "no stdout line matched the trigger, so no SIGINT was sent")
+
+        return RunResult(
+            exitCode: p.terminationStatus,
+            stdout: String(decoding: stdout, as: UTF8.self),
+            stderr: String(decoding: errData, as: UTF8.self)
+        )
+    }
+
     enum HarnessError: Error, CustomStringConvertible {
         case binaryNotFound(String)
         var description: String {
