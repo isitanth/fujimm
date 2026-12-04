@@ -75,6 +75,20 @@ After any UI change in `App/`, render the snapshots and look at them.
   gitignored on purpose. Keep them local; put durable decisions in `docs/`.
 - `fujimm-technical-documentation.pdf` is generated and gitignored.
 
+## Guardrails
+
+`.claude/settings.json` is shared and committed: it denies the tool calls
+that would break an invariant (writing under `/Volumes`, erasing a disk) or
+take a decision that is the author's (merge, tag, force-push, push to
+`main`, delete a branch or a worktree, merge a PR, cut a release). Keep
+machine-specific allowances in `.claude/settings.local.json`, which stays
+gitignored.
+
+Deny rules match a command's prefix, so they stop the obvious spelling and
+not every one: `git push` while `main` is checked out slips past
+`git push origin main`. Branch protection on `main` is what actually holds.
+The file is a reminder with teeth, not a sandbox.
+
 ## Prompts
 
 - `docs/claude-code/assess-and-plan.md`: assess the dev setup and plan stable
