@@ -149,7 +149,7 @@ screen and no card:
 |---|---|---|
 | `main` red, so 1.2.0 would start from an unproven base | high | a1 |
 | `byDay` and `--progress` change the JSON, which is API | medium | phase 1 tests |
-| A CI job for `App/` writing PNGs into the checkout would fail the "working tree is clean" step | medium | a7 renders to `$RUNNER_TEMP` |
+| A CI job for `App/` writing PNGs into the checkout would fail the "working tree is clean" step | medium | a7 builds and tests only; rendering the panels stays local, where the PNGs are actually looked at |
 | Merge order between `phase-1-hygiene`, `feature/menubar-app` and the phase branches | medium | rule 2 |
 | The Liquid Glass paths compile only on the author's Mac | medium | a7 |
 | Nothing has ever been tested with a real card: status, mount, unmount, eject, import | medium | phase 1 step 1, phase 2 step 8 |
