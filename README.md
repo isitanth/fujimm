@@ -159,13 +159,14 @@ Sources/fujimm/
 ├── Scanner.swift        walks DCIM, classifies, filters, builds destination paths
 ├── DateResolver.swift   EXIF / QuickTime / mtime → the day a file belongs to
 ├── Copier.swift         streaming copy, SHA-256 verify, collision handling
+├── PathSafety.swift     every destination path, proven to be inside --dest
 ├── Formats.swift        extension tables
 └── Term.swift           tty colour, byte / rate / duration formatting
 Package.swift            no dependencies; system frameworks only
 install.sh               swift build -c release, then put it on your PATH
 ```
 
-About 1,450 lines of Swift. `Scanner` decides *what* and *where*, `Copier` decides
+About 1,900 lines of Swift. `Scanner` decides *what* and *where*, `Copier` decides
 *how* — they share nothing but the `MediaItem` struct, so either can be read on
 its own.
 

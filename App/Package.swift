@@ -10,6 +10,8 @@ import PackageDescription
 //   GlassMenuKit   the reusable panel template (design only, no fujimm knowledge)
 //   GlassMenuDemo  a replica of the macOS Tahoe Weather panel, to check fidelity
 //   FujimmBar      the fujimm menu bar app, built from GlassMenuKit
+//   FujimmBarTests the pure logic: decoding the CLI's JSON, and the values the
+//                  panel derives from it. No window, no card, no subprocess.
 let package = Package(
     name: "FujimmBar",
     platforms: [.macOS(.v14)],
@@ -32,6 +34,11 @@ let package = Package(
             name: "FujimmBar",
             dependencies: ["GlassMenuKit"],
             path: "Sources/FujimmBar"
+        ),
+        .testTarget(
+            name: "FujimmBarTests",
+            dependencies: ["FujimmBar"],
+            path: "Tests/FujimmBarTests"
         ),
     ]
 )
