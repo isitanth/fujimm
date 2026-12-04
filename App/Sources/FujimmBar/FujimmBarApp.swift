@@ -48,7 +48,15 @@ enum Probe {
         for card in store.cards {
             print("card     \(card.info.name)  \(card.info.path)  fujifilm=\(card.info.fujifilm)  disk=\(card.device?.identifier ?? "?")")
             print("         \(card.state.title)  \(card.state.heroValue)  \(card.state.detail ?? "")")
-            print("         days: \(card.days.map(\.day).joined(separator: " "))")
+            // One line per day, with its state: that state comes from the
+            // summary's `byDay`, so this is also how to see from a terminal
+            // whether the fujimm on PATH is new enough to report it. Against
+            // 1.1.1 every day reads "Not checked".
+            for day in card.days {
+                print("         \(day.day)  \(day.state.title)"
+                      + "  \(day.photos)P \(day.videos)V"
+                      + (day.bytes.map { "  \(Fmt.bytes($0))" } ?? ""))
+            }
         }
         for device in store.otherDevices {
             print("device   \(device.name)  \(device.identifier)  \(device.mountPoint ?? "not mounted")  \(Fmt.bytes(device.totalSize))  \(device.busProtocol ?? "")")
