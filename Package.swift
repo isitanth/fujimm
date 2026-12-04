@@ -3,7 +3,7 @@ import PackageDescription
 
 // Zero external dependencies on purpose: `swift build` works offline and the
 // resulting binary links only against system frameworks (Foundation, ImageIO,
-// AVFoundation, CryptoKit, DiskArbitration).
+// AVFoundation, CryptoKit).
 let package = Package(
     name: "fujimm",
     platforms: [.macOS(.v13)],
@@ -14,8 +14,6 @@ let package = Package(
             linkerSettings: [
                 .linkedFramework("ImageIO"),
                 .linkedFramework("AVFoundation"),
-                .linkedFramework("CoreServices"),
-                .linkedFramework("DiskArbitration"),
             ]
         ),
         // The import policy under test lives in main.swift's top-level statements,
