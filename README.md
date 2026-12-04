@@ -160,13 +160,15 @@ Sources/fujimm/
 ├── DateResolver.swift   EXIF / QuickTime / mtime → the day a file belongs to
 ├── Copier.swift         streaming copy, SHA-256 verify, collision handling
 ├── PathSafety.swift     every destination path, proven to be inside --dest
+├── DayTally.swift       per-day figures, for the plan tree and `byDay`
+├── Progress.swift       `--progress ndjson` lines
 ├── Formats.swift        extension tables
 └── Term.swift           tty colour, byte / rate / duration formatting
 Package.swift            no dependencies; system frameworks only
 install.sh               swift build -c release, then put it on your PATH
 ```
 
-About 1,900 lines of Swift. `Scanner` decides *what* and *where*, `Copier` decides
+About 2,100 lines of Swift. `Scanner` decides *what* and *where*, `Copier` decides
 *how* — they share nothing but the `MediaItem` struct, so either can be read on
 its own.
 
@@ -185,7 +187,52 @@ card is not an error, and `fujimm --json && post-process` should proceed. Pass
 `--fail-on-empty` for the old behaviour. An unreadable folder now exits `3` —
 it means photographs are still on the card.
 
-`--json` prints a single-line machine-readable summary for scripting.
+## Machine-readable output
+
+`--json` replaces the report with a single-line summary, the last line on
+stdout. `schemaVersion` is `1`; fields are only ever added, never renamed or
+given a new meaning, so a parser written against an older release keeps
+working.
+
+```console
+$ fujimm --dry-run --json
+{"schemaVersion":1,"status":"ok","dryRun":true,"destination":"/Users/me/Documents/Fujifilm",
+ "days":["2026-08-04","2026-08-05"],
+ "byDay":[{"day":"2026-08-04","photos":31,"videos":0,"other":0,
+           "bytes":2680000000,"planned":10,"skipped":21}],
+ "scanned":245,"copied":0,"renamed":0,"skipped":101,"planned":144,"failed":0,
+ "bytes":0,"plannedBytes":13000000000,
+ "failures":[],"unreadable":[],"unknownExtensions":{"CR3":2},"seconds":1.50}
+```
+
+`status` is `ok`, `partial` (something failed or could not be read),
+`interrupted`, or `nothing-to-import` — which is a deliberately minimal
+document, `{"schemaVersion":1,"status":"nothing-to-import","imported":0,"failed":0}`,
+with no counts to report. `fujimm --list --json` is its own document again:
+`{"cards":[…]}`, or `{"status":"no-card","cards":[],"imported":0}` with exit 1.
+
+`byDay` is the summary split by shooting day, in day order. `photos`, `videos`
+and `other` count what was scanned for that day and `bytes` is all of it;
+`planned` and `skipped` are the top-level keys of the same name for that day,
+so the breakdown always adds up to the header. A day that a filter removed
+entirely is absent rather than empty, and a real run reports `planned: 0`
+everywhere — nothing is left planned once the copying has happened.
+
+### Progress
+
+`--progress ndjson`, which needs `--json`, puts one progress object per line on
+stdout ahead of the summary:
+
+```json
+{"event":"progress","index":60,"total":144,"file":"2026-08-05/Photos/DSCF6892.RAF","bytesDone":3420000000,"bytesTotal":12600000000,"rate":123700000,"eta":124}
+```
+
+`index` is the file being copied of `total`, `file` is its path relative to
+`--dest`, `rate` is bytes per second and `eta` seconds remaining. `rate` and
+`eta` are omitted while there is nothing yet to divide by. A line goes out as
+each file starts and at most about every 100 ms while a large one copies; the
+summary is still the last line, interruption included. Without the flag
+nothing is added to stdout.
 
 ## License
 

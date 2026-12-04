@@ -42,7 +42,7 @@ struct Options {
         return docs.appendingPathComponent("Fujifilm")
     }
 
-    static let version = "1.1.1"
+    static let version = "1.2.0"
 }
 
 /// Only one format so far. An enum rather than a Bool so a second one (a
