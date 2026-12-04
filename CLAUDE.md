@@ -21,7 +21,9 @@ swift build
 swift run FujimmBar              # menu bar app on demo data
 swift run FujimmBar --live       # real fujimm + diskutil
 swift run FujimmBar --probe --live            # headless: what the engine sees
-swift run FujimmBar --snapshot .build/shots   # every panel state as PNG
+swift run FujimmBar --snapshot .build/shots   # every layout and state as PNG
+swift run FujimmBar --window-snapshot .build/shots  # same, through a real AppKit window
+swift run FujimmBar --layout calendar          # one of the candidate layouts (a…e)
 swift run GlassMenuDemo          # Weather replica: the kit's fidelity check
 ```
 
@@ -55,7 +57,9 @@ After any UI change in `App/`, render the snapshots and look at them.
     Icons are data (`PanelIcon`), sizes and fonts live in `GlassMenuTheme`.
   - `FujimmBar`: `BarStore` (state, actions), `CLIEngine` (runs fujimm),
     `DiskutilService` (mount, unmount, eject), `MockWorld` (demo data),
-    `Views/Presentation.swift` (all wording and glyphs per state).
+    `Views/Presentation.swift` (all wording and glyphs per state),
+    `Views/Layouts/` (five candidate panels until one is chosen; see
+    docs/menubar-app.md, "Candidate layouts").
   - The app never re-implements import policy: it calls the binary and shows
     the answer. Anything the app needs from the CLI becomes a flag plus JSON,
     with tests, in the CLI first.

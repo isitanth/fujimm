@@ -36,14 +36,16 @@ struct DiskutilService: DiskControlling {
                 guard let id = volume["DeviceIdentifier"] as? String else { continue }
                 let content = volume["Content"] as? String ?? ""
                 if Self.hiddenContent.contains(content) { continue }
+                let mountPoint = (volume["MountPoint"] as? String).flatMap { $0.isEmpty ? nil : $0 }
                 devices.append(RemovableDevice(
                     identifier: id,
                     name: (volume["VolumeName"] as? String).flatMap { $0.isEmpty ? nil : $0 }
                         ?? (info["MediaName"] as? String).flatMap { $0.isEmpty ? nil : $0 }
                         ?? id,
-                    mountPoint: (volume["MountPoint"] as? String).flatMap { $0.isEmpty ? nil : $0 },
+                    mountPoint: mountPoint,
                     totalSize: (volume["Size"] as? NSNumber)?.int64Value ?? 0,
-                    busProtocol: bus
+                    busProtocol: bus,
+                    freeSpace: mountPoint.flatMap(Self.freeSpace(at:))
                 ))
             }
         }
@@ -53,6 +55,11 @@ struct DiskutilService: DiskControlling {
     func mount(_ target: String) async throws { try await run(["mount", target]) }
     func unmount(_ target: String) async throws { try await run(["unmount", target]) }
     func eject(_ target: String) async throws { try await run(["eject", target]) }
+
+    private static func freeSpace(at path: String) -> Int64? {
+        let values = try? URL(fileURLWithPath: path).resourceValues(forKeys: [.volumeAvailableCapacityKey])
+        return values?.volumeAvailableCapacity.map(Int64.init)
+    }
 
     /// Partition types that are plumbing, not something a person would mount.
     private static let hiddenContent: Set<String> = [

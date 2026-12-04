@@ -25,6 +25,10 @@ public struct GlassMenuTheme: Sendable {
     public var dividerOpacity: Double = 0.14
     public var highlightOpacity: Double = 0.14
     public var strokeOpacity: Double = 0.18
+    /// Liquid Glass for the card and primary buttons on macOS 26+. Off gives
+    /// the pre-26 material look everywhere (and lets AppKit's
+    /// `cacheDisplay` capture the panel, which glass layers defeat).
+    public var usesLiquidGlass = true
 
     /// Section header tint ("Other Places" in Weather).
     public var accent: Color = Color(red: 1.0, green: 0.56, blue: 0.47)

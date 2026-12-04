@@ -23,6 +23,17 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            Section("Panel") {
+                Picker("Layout", selection: $store.layout) {
+                    ForEach(PanelLayout.allCases, id: \.self) { layout in
+                        Text(layout.label).tag(layout)
+                    }
+                }
+                Text("Candidates while the design is being chosen. ⌘L in the panel cycles through them.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("Engine") {
                 LabeledContent("Using", value: store.engineDescription)
             }
@@ -39,6 +50,7 @@ struct SettingsView: View {
         .frame(width: 480)
         .onChange(of: store.verify) { store.savePreferences() }
         .onChange(of: store.ejectAfterImport) { store.savePreferences() }
+        .onChange(of: store.layout) { store.savePreferences() }
     }
 
     private func chooseDestination() {

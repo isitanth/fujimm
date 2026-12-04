@@ -42,7 +42,7 @@ actor MockWorld: FujimmEngine, DiskControlling {
     ) -> AsyncThrowingStream<ImportEvent, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
-                let plan = await self.remaining(for: card.path)
+                let plan = await self.remaining(for: card.path, day: options.day)
                 let steps = 48
                 var finishedCleanly = true
                 for step in 1...steps {
@@ -61,7 +61,7 @@ actor MockWorld: FujimmEngine, DiskControlling {
                     )))
                 }
                 if finishedCleanly {
-                    await self.markImported(card.path)
+                    await self.markImported(card.path, day: options.day)
                 }
                 continuation.yield(.finished(RunSummary(
                     schemaVersion: 1,
@@ -87,6 +87,7 @@ actor MockWorld: FujimmEngine, DiskControlling {
         guard let i = index(of: target) else { throw EngineError.diskutil("Unable to find disk \(target)") }
         let point = "/Volumes/\(volumes[i].device.name)"
         volumes[i].device.mountPoint = point
+        volumes[i].device.freeSpace = volumes[i].card?.free
         volumes[i].card?.path = point
     }
 
@@ -94,6 +95,7 @@ actor MockWorld: FujimmEngine, DiskControlling {
         try await Task.sleep(for: .milliseconds(300))
         guard let i = index(of: target) else { throw EngineError.diskutil("Unable to find disk \(target)") }
         volumes[i].device.mountPoint = nil
+        volumes[i].device.freeSpace = nil
     }
 
     func eject(_ target: String) async throws {
@@ -118,12 +120,12 @@ actor MockWorld: FujimmEngine, DiskControlling {
         }
     }
 
-    private func remaining(for path: String) -> Plan {
+    private func remaining(for path: String, day: String?) -> Plan {
         guard let v = volumes.first(where: { $0.card?.path == path }) else {
             return Plan(files: 0, bytes: 0, days: [])
         }
         var plan = Plan(files: 0, bytes: 0, days: [])
-        for d in v.days {
+        for d in v.days where day == nil || d.day == day {
             let n = d.photos + d.videos
             let left = n - (v.imported[d.day] ?? 0)
             guard left > 0, n > 0 else { continue }
@@ -134,9 +136,9 @@ actor MockWorld: FujimmEngine, DiskControlling {
         return plan
     }
 
-    private func markImported(_ path: String) {
+    private func markImported(_ path: String, day: String?) {
         guard let i = volumes.firstIndex(where: { $0.card?.path == path }) else { return }
-        for d in volumes[i].days {
+        for d in volumes[i].days where day == nil || d.day == day {
             volumes[i].imported[d.day] = d.photos + d.videos
         }
     }
@@ -176,7 +178,8 @@ actor MockWorld: FujimmEngine, DiskControlling {
         Volume(
             device: RemovableDevice(
                 identifier: "disk4s1", name: "Untitled", mountPoint: "/Volumes/Untitled",
-                totalSize: 127_865_454_592, busProtocol: "Secure Digital"
+                totalSize: 127_865_454_592, busProtocol: "Secure Digital",
+                freeSpace: 105_640_000_000
             ),
             card: CardInfo(
                 path: "/Volumes/Untitled", name: "Untitled", fujifilm: true,
@@ -195,7 +198,8 @@ actor MockWorld: FujimmEngine, DiskControlling {
         Volume(
             device: RemovableDevice(
                 identifier: "disk6s1", name: "Samsung T7", mountPoint: "/Volumes/Samsung T7",
-                totalSize: 1_000_202_043_392, busProtocol: "USB"
+                totalSize: 1_000_202_043_392, busProtocol: "USB",
+                freeSpace: 612_400_000_000
             ),
             card: nil, days: [], imported: [:]
         ),

@@ -19,7 +19,9 @@ public enum PanelSnapshot {
         scale: CGFloat = 2,
         colorScheme: ColorScheme = .dark
     ) throws {
-        let renderer = ImageRenderer(content: view.environment(\.colorScheme, colorScheme))
+        let renderer = ImageRenderer(content: view
+            .environment(\.colorScheme, colorScheme)
+            .environment(\.isPanelSnapshot, true))
         renderer.scale = scale
         guard let image = renderer.cgImage else { throw Failure.renderFailed }
         let bitmap = NSBitmapImageRep(cgImage: image)
@@ -27,6 +29,19 @@ public enum PanelSnapshot {
             throw Failure.encodeFailed
         }
         try data.write(to: url)
+    }
+}
+
+private struct PanelSnapshotKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+public extension EnvironmentValues {
+    /// True while `PanelSnapshot` renders. `ImageRenderer` does not draw
+    /// scroll views, so paging components render their current page flat.
+    var isPanelSnapshot: Bool {
+        get { self[PanelSnapshotKey.self] }
+        set { self[PanelSnapshotKey.self] = newValue }
     }
 }
 

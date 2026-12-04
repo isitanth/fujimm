@@ -24,9 +24,13 @@ public struct StripItem: Identifiable, Hashable, Sendable {
 public struct ColumnStrip: View {
     @Environment(\.glassMenuTheme) private var theme
     private let items: [StripItem]
+    private let minimumColumns: Int
 
-    public init(items: [StripItem]) {
+    /// `minimumColumns` keeps column widths equal on a short page (the last
+    /// page of a `SwipePager`) by padding with empty columns.
+    public init(items: [StripItem], minimumColumns: Int = 0) {
         self.items = items
+        self.minimumColumns = minimumColumns
     }
 
     public var body: some View {
@@ -55,6 +59,9 @@ public struct ColumnStrip: View {
                         .minimumScaleFactor(0.75)
                 }
                 .frame(maxWidth: .infinity)
+            }
+            ForEach(items.count..<max(items.count, minimumColumns), id: \.self) { _ in
+                Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
             }
         }
         .padding(.horizontal, theme.horizontalPadding - 8)

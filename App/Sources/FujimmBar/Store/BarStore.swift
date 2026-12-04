@@ -20,6 +20,10 @@ final class BarStore {
     var destination: URL
     var verify: Bool
     var ejectAfterImport: Bool
+    /// Which candidate panel is shown (see PanelLayout).
+    var layout: PanelLayout
+    /// The volume the backup folder lives on, and its free space.
+    private(set) var destinationInfo: DestinationInfo?
 
     let isLive: Bool
     let engineDescription: String
@@ -52,6 +56,10 @@ final class BarStore {
         destination = defaults.string(forKey: Keys.destination).map { URL(fileURLWithPath: $0) } ?? fallback
         verify = defaults.bool(forKey: Keys.verify)
         ejectAfterImport = defaults.bool(forKey: Keys.ejectAfterImport)
+        layout = PanelLayout.fromLaunchArguments()
+            ?? defaults.string(forKey: Keys.layout).flatMap(PanelLayout.init(rawValue:))
+            ?? .weather
+        destinationInfo = DestinationInfo(for: destination)
     }
 
     /// Live (the fujimm binary and diskutil) with `--live` or
@@ -161,6 +169,7 @@ final class BarStore {
                 selectedID = cards.first?.id
             }
             lastError = nil
+            destinationInfo = DestinationInfo(for: destination)
         } catch {
             lastError = error.localizedDescription
             return
@@ -209,12 +218,15 @@ final class BarStore {
         selectedID = id
     }
 
-    func startImport(_ id: String) {
+    /// Import the whole card, or one shooting day of it (`--since D --until D`).
+    /// A single day never asks for --eject: the CLI would refuse anyway,
+    /// since the other days are still on the card.
+    func startImport(_ id: String, day: String? = nil) {
         guard importTask == nil, let card = cards.first(where: { $0.id == id }) else { return }
         let stream = engine.importCard(
             card.info,
             destination: destination,
-            options: ImportOptions(verify: verify, ejectWhenDone: ejectAfterImport)
+            options: ImportOptions(verify: verify, ejectWhenDone: ejectAfterImport && day == nil, day: day)
         )
         setState(.importing(.starting), for: id)
         importTask = Task {
@@ -290,6 +302,24 @@ final class BarStore {
         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: card.info.dcim)])
     }
 
+    /// The day's folder in the backup, when it exists (default --date-format).
+    func revealBackup(day: String) {
+        let folder = destination.appendingPathComponent(day)
+        if FileManager.default.fileExists(atPath: folder.path) {
+            NSWorkspace.shared.activateFileViewerSelecting([folder])
+        } else {
+            openDestination()
+        }
+    }
+
+    // MARK: Layout
+
+    func cycleLayout() {
+        let all = PanelLayout.allCases
+        layout = all[(all.firstIndex(of: layout)! + 1) % all.count]
+        UserDefaults.standard.set(layout.rawValue, forKey: Keys.layout)
+    }
+
     // MARK: Preferences
 
     func savePreferences() {
@@ -297,6 +327,8 @@ final class BarStore {
         defaults.set(destination.path, forKey: Keys.destination)
         defaults.set(verify, forKey: Keys.verify)
         defaults.set(ejectAfterImport, forKey: Keys.ejectAfterImport)
+        defaults.set(layout.rawValue, forKey: Keys.layout)
+        destinationInfo = DestinationInfo(for: destination)
         Task { await refresh() }
     }
 
@@ -304,6 +336,7 @@ final class BarStore {
         static let destination = "destinationPath"
         static let verify = "verify"
         static let ejectAfterImport = "ejectAfterImport"
+        static let layout = "panelLayout"
     }
 
     // MARK: Helpers
@@ -334,12 +367,15 @@ enum PreviewScenario: String, CaseIterable {
 
 extension BarStore {
     /// A store frozen in one state, for #Preview and --snapshot.
-    static func preview(_ scenario: PreviewScenario) -> BarStore {
+    static func preview(_ scenario: PreviewScenario, layout: PanelLayout = .weather) -> BarStore {
         let world = MockWorld()
         let store = BarStore(
             engine: world, disks: world, isLive: false,
             engineDescription: "Preview", isPreview: true
         )
+        store.layout = layout
+        // A fixed destination, so snapshots do not depend on this Mac's disk.
+        store.destinationInfo = DestinationInfo(volumeName: "Samsung T7", freeSpace: 612_400_000_000)
         let destination = store.destination
         let sample = MockWorld.sample
         let devices = sample.map(\.device)
@@ -377,5 +413,38 @@ extension BarStore {
         }
         store.selectedID = store.cards.first?.id
         return store
+    }
+}
+
+/// Where the backup goes, as the panel shows it.
+struct DestinationInfo: Hashable, Sendable {
+    var volumeName: String
+    var freeSpace: Int64
+
+    init(volumeName: String, freeSpace: Int64) {
+        self.volumeName = volumeName
+        self.freeSpace = freeSpace
+    }
+
+    /// Reads the volume holding `url` (or its nearest existing parent).
+    init?(for url: URL) {
+        var probe = url
+        let fm = FileManager.default
+        while !fm.fileExists(atPath: probe.path) && probe.pathComponents.count > 1 {
+            probe.deleteLastPathComponent()
+        }
+        let keys: Set<URLResourceKey> = [
+            .volumeLocalizedNameKey,
+            .volumeAvailableCapacityForImportantUsageKey,
+            .volumeAvailableCapacityKey,
+        ]
+        guard let values = try? probe.resourceValues(forKeys: keys) else { return nil }
+        // Same fallback as the CLI: the "important usage" figure reads 0 on exFAT.
+        let important = values.volumeAvailableCapacityForImportantUsage ?? 0
+        let plain = Int64(values.volumeAvailableCapacity ?? 0)
+        self.init(
+            volumeName: values.volumeLocalizedName ?? "Destination",
+            freeSpace: important > 0 ? important : plain
+        )
     }
 }

@@ -11,7 +11,8 @@ skeleton with fujimm content.
 swift run FujimmBar                        # demo data, no card needed
 swift run FujimmBar --live                 # the real fujimm binary and diskutil
 swift run FujimmBar --probe --live         # headless: print what the engine sees
-swift run FujimmBar --snapshot /tmp/shots  # every panel state as PNG
+swift run FujimmBar --snapshot /tmp/shots  # every layout and state as PNG
+swift run FujimmBar --layout b             # open on a candidate layout (a…e)
 swift run GlassMenuDemo                    # the Weather replica
 open Package.swift                         # Xcode, with #Preview canvases
 ```
@@ -29,8 +30,13 @@ repository root still builds fujimm alone, with no SwiftUI.
 | City rows | `ListRow` | title, `PanelIcon`, value, `action`, `accessory`, `.contextMenu` |
 | "Other Places ˅" | `DisclosureSection` | title, rows inside |
 | "Open Weather" | `FooterRow` | title, optional icon, `KeyboardShortcut` |
-| Glass card | `GlassPanel` | `.glassCard`, `.system`, `.flat(Color)` |
+| Glass card | `GlassPanel` | `.glassCard`, `.material`, `.system`, `.flat(Color)` |
 | Hairlines, free content | `PanelDivider`, `PanelSection` | |
+| (new) swipeable pages | `SwipePager`, `PagerControls`, `PageDots` | page count, index binding, page builder |
+| (new) month grid | `MonthCalendar` | months, `[day key: CalendarMark]`, selection |
+| (new) verdict ring | `RingGauge` | value, gradient, centre content |
+| (new) buttons and chips | `PrimaryActionButton`, `PillButton`, `StatusChip` | title, icon, tint |
+| (new) one-line header | `CompactHeader` | title, subtitle, value, chip |
 
 Icons are values (`PanelIcon.symbol`, `.multicolor`, `.tinted`, `.palette`,
 `.pulsing`, `.asset`), so models carry them and views stay dumb. Sizes and
@@ -57,7 +63,10 @@ Sources/FujimmBar/
 │   └── MockWorld.swift      demo cards and disks
 ├── Store/BarStore.swift     state, refresh triggers, actions
 └── Views/
-    ├── FujimmPanel.swift    the panel
+    ├── FujimmPanel.swift    shows the selected layout
+    ├── PanelLayout.swift    the five candidates
+    ├── Layouts/             Weather, Calendar, Filmstrip, Essential, Volumes
+    ├── SharedSections.swift rows, devices, footer, day detail, eject flow
     ├── Presentation.swift   wording and glyphs for every state
     └── SettingsView.swift
 ```

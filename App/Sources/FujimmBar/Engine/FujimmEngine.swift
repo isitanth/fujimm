@@ -33,6 +33,8 @@ struct RemovableDevice: Identifiable, Hashable, Sendable {
     var mountPoint: String?
     var totalSize: Int64
     var busProtocol: String?
+    /// Known for mounted volumes only.
+    var freeSpace: Int64? = nil
 
     var id: String { identifier }
     var isMounted: Bool { mountPoint != nil }

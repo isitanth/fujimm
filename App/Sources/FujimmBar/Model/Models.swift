@@ -66,6 +66,8 @@ struct ImportOptions: Hashable, Sendable {
     var verify = false
     /// Passed to the CLI as --eject, so the CLI's eject gate decides.
     var ejectWhenDone = false
+    /// One shooting day only ("yyyy-MM-dd"), passed as --since and --until.
+    var day: String?
 }
 
 struct ImportProgress: Hashable, Sendable {

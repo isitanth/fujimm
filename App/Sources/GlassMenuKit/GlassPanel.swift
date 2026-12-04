@@ -1,13 +1,15 @@
 import SwiftUI
 
 /// How the panel's card is drawn.
-public enum GlassPanelBackground: Sendable {
+public enum GlassPanelBackground: Sendable, Equatable {
     /// No card of our own: content sits directly on the menu bar window,
     /// which already draws the system background.
     case system
     /// An inner card in Liquid Glass on macOS 26 and later, in a translucent
     /// material before that. This is the look of the Tahoe Weather panel.
     case glassCard
+    /// A translucent material, the pre-Tahoe look, on every system.
+    case material
     /// A plain translucent fill. Materials and glass do not render in
     /// `ImageRenderer`, so snapshots and tests use this.
     case flat(Color)
@@ -45,7 +47,7 @@ public struct GlassPanel<Content: View>: View {
         .padding(.vertical, 8)
         .frame(width: theme.panelWidth)
         .modifier(PanelCardBackground(
-            style: background,
+            style: background == .glassCard && !theme.usesLiquidGlass ? .material : background,
             cornerRadius: theme.cardCornerRadius,
             strokeOpacity: theme.strokeOpacity
         ))
@@ -66,6 +68,10 @@ private struct PanelCardBackground: ViewModifier {
             content
         case .glassCard:
             glass(content, in: shape)
+                .overlay(shape.strokeBorder(Color.white.opacity(strokeOpacity), lineWidth: 0.5))
+        case .material:
+            content
+                .background(.ultraThinMaterial, in: shape)
                 .overlay(shape.strokeBorder(Color.white.opacity(strokeOpacity), lineWidth: 0.5))
         case .flat(let color):
             content

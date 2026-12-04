@@ -73,6 +73,7 @@ struct CLIEngine: FujimmEngine {
                     var args = ["--json", "--source", card.path, "--dest", destination.path]
                     if options.verify { args.append("--verify") }
                     if options.ejectWhenDone { args.append("--eject") }
+                    if let day = options.day { args += ["--since", day, "--until", day] }
                     // Progress lines need the phase 1 flag. An older fujimm would
                     // reject an unknown option, so ask before using it; without
                     // it the app still gets the final summary.

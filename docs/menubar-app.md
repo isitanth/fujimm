@@ -23,7 +23,7 @@ The CLI stays the product. The app makes it usable without a terminal:
 | CLI | **1.1.1** released (tag `v1.1.1`, `main` at `1b5f79c`). |
 | Branch `phase-1-hygiene` | 2 commits on top of `main`, pushed, not merged: `8d7a1e3` stops linking CoreServices and DiskArbitration (nothing imports them), `88ceab0` install.sh preflight, honest `~/.local/bin` fallback, shadowing warning, `bash -n` in CI. |
 | CI | **Red on `main` since `1b5f79c` (19 September).** That commit deleted `CHANGELOG.md`, and `HelpTests.testVersionMatchesTheChangelog` reads it to check `--version`. Every branch built on `main` inherits the failure, `swift test` included. To fix first in phase 1: restore the file, or give the test another source of truth. |
-| App | Phase 0 done on `feature/menubar-app`: design kit, demo data, live engine for list and status, snapshot renderer. Import progress waits for CLI phase 1. |
+| App | Phase 0 done on `feature/menubar-app`: design kit, demo data, live engine for list and status, snapshot renderer, five candidate layouts (4 December). Import progress waits for CLI phase 1. |
 
 With `--live`, the mockup runs fujimm and diskutil for real. Checked on
 macOS 27.2 with fujimm 1.1.1 and **no card in the reader**: `--list --json`
@@ -148,6 +148,46 @@ The app already decodes both (`CLIEngine.decode(line:)`, `DayBucket(entry:)`)
 and detects `--progress` support from `--help`, so a 1.1.1 binary keeps
 working with a frozen progress bar.
 
+## Candidate layouts (to choose from)
+
+Five panels share one store, one engine and the same actions; only the
+arrangement differs, so whichever is chosen becomes the app and the other
+four are deleted. Switch between them with ⌘L in the panel, the Settings
+picker, or `--layout a…e`. `swift run FujimmBar --snapshot <dir>` writes
+`candidates.png`, the five side by side.
+
+The jobs the panel has to do, in order of frequency:
+
+1. **Is the card in the reader safe?** Answered on insertion, before anything else.
+2. **Back it up**, then forget about it until it is done.
+3. **Eject**, or mount and unmount any removable volume.
+4. **Which days are on it, and which are already safe?** The calendar question.
+5. Look at the shots before deciding (needs thumbnails, phase 3).
+
+| | Layout | Answers first | Swipe | Strong at | Weak at |
+|---|---|---|---|---|---|
+| A | **Weather**: the first mockup | 1, then 4 | day strip, 5 days per page | everything visible at once, closest to the system look | tallest panel; days are small |
+| B | **Calendar**: month grid | 4 | month to month | cards spanning weeks; backing up one day alone | needs `byDay` from the CLI to be useful |
+| C | **Filmstrip**: one card per day | 5, 4 | day to day | the most photographic; per-day decisions | worthless without real thumbnails |
+| D | **Essential**: one verdict, one ring | 1, 2 | card to card | insert → back up → eject in two clicks | browsing days |
+| E | **Volumes**: Disk Utility shortcut | 3 | none | mounting and ejecting anything | backup detail is one level down |
+
+**Per-day backup.** B and C add "Back up this day", which runs
+`fujimm --since D --until D`. It is the reason a calendar is worth having:
+import Monday's shots for a client now, the rest tonight. The CLI's eject
+gate then refuses to eject (other days are still on the card), so a
+single-day import never passes `--eject`.
+
+**Swipe.** `SwipePager` (GlassMenuKit) is a paging horizontal `ScrollView`:
+a two-finger trackpad swipe moves one page and snaps; chevrons and dots
+serve a mouse. Checked so far: it lays out and opens on the right page in a
+real AppKit window (`--window-snapshot`). Not yet checked by hand: the
+swipe feel itself, in the menu bar panel.
+
+A combination is possible and probably right: D's verdict as the top of the
+panel, B's calendar or A's strip below it, E's volume rows in place of
+"Other devices".
+
 ## Phases
 
 **Phase 0: design and skeleton.** Done. `App/` package, GlassMenuKit,
@@ -192,7 +232,9 @@ cd App
 swift run FujimmBar                        # demo data, no card needed
 swift run FujimmBar --live                 # the real fujimm and diskutil
 swift run FujimmBar --probe --live         # print what the live engine sees
-swift run FujimmBar --snapshot /tmp/shots  # each panel state as PNG
+swift run FujimmBar --snapshot /tmp/shots  # each layout and state as PNG, plus candidates.png
+swift run FujimmBar --layout calendar      # open on one candidate (a…e)
+swift run FujimmBar --window-snapshot /tmp/shots  # layouts through a real AppKit window
 swift run GlassMenuDemo                    # the Weather replica
 open Package.swift                         # Xcode, with #Preview canvases
 ```
