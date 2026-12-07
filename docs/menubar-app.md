@@ -22,24 +22,40 @@ The CLI stays the product. The app makes it usable without a terminal:
 |---|---|
 | CLI | **1.2.0** on `feature/cli-progress`: `byDay` and `--progress ndjson`, 58 tests. Not tagged; 1.1.1 is still the released version. |
 | CI | Green on `main` again. `CHANGELOG.md` was restored by `phase-1-hygiene`, now merged: it is what `HelpTests.testVersionMatchesTheChangelog` reads, and deleting it in `1b5f79c` (19 September) is what had kept `main` red for eleven weeks. |
-| App | Phase 0 done on `feature/menubar-app`: design kit, demo data, live engine for list and status, snapshot renderer, final panel design. `FujimmBarTests` (40 tests) pins the app's half of the CLI contract. The import *progress* path decodes that contract but has not run against a real import yet. |
+| App | Phase 0 done on `feature/menubar-app`: design kit, demo data, live engine for list and status, snapshot renderer, final panel design. `FujimmBarTests` (40 tests) pins the app's half of the CLI contract. The import *progress* path decodes that contract; the contract itself is now checked against a card (below), the panel driving it is not. |
 
-With `--live`, the mockup runs fujimm and diskutil for real. Exercised on
-macOS 27.2 against a stand-in card — a Fujifilm-shaped tree turned into a
-disk image and attached, no card being in the reader — and the **dry-run
-status path works end to end**: the card is detected as Fujifilm, and the
-state, the hero figure and the per-day strip all come from the binary's
-summary.
+### Checked with a real card, 7 December 2026
 
-**Still not exercised with real hardware**: mount, unmount, eject and a real
-import. A disk image cannot stand in for those: `DiskutilService` filters out
-`BusProtocol == "Disk Image"` on purpose, so such a volume pairs with no
-device at all and `--probe` prints `disk=?` for it. They need a card — the
-live test listed under "Phases", phase 2.
+macOS 27.2, fujimm 1.2.0, a 59.4 GB Fujifilm card in the built-in SD slot
+holding 8 clips (3.47 GB, one shooting day). Every path that phase 0 could not
+reach now works:
 
-Attach a stand-in **without** `-nobrowse`: `Volumes.detectCards` passes
-`.skipHiddenVolumes` to `mountedVolumeURLs`, so a `-nobrowse` volume is
-invisible to `--list` even though `--source` reads it happily.
+| | |
+|---|---|
+| Detection | `--list` reports it as Fujifilm; `--probe --live` resolves the device as `disk6s1`, bus `Secure Digital`. The SD slot reports *internal*, and removable/ejectable is what catches it — see `Volumes.swift`. |
+| Dry-run status | State, hero figure and the per-day strip all come from the summary. `byDay` sums to the header on real data. |
+| Import with progress | 3.47 GB in 37.4 s, ≈93 MB/s, 283 progress lines — one about every 130 ms. `rate` and `eta` are usable figures from the second line on (91 MB/s, 38 s). |
+| Interruption | SIGINT mid-copy: exit 130, the partial file gone, the summary still the last line, `status: "interrupted"`. Re-running copied that file in full. |
+| Eject gate | Refused after the interrupted run ("the run was interrupted") with the card still mounted; ejected after a clean one. Both branches, on the real device. |
+| Unmount / mount | Round-trips through `diskutil <id>`. Unmounted, the card leaves `--list` entirely and the panel sees a device with no mount point — which is the state it offers "Mount" from, and why the 20 s poll exists: an unmounted volume raises no NSWorkspace notification. |
+| The read-only promise | A manifest of all 125 entries on the card — path, size, mtime — is identical before and after an interrupted import, a full one, two skip-only runs and a `--verify` pass. |
+| Deep check | `--verify` re-read the card and found all 8 copies hash-identical, in 38 s. |
+
+Two gaps left, both honest:
+
+- **The card held no stills**, so the live run exercised the video mtime path
+  and not EXIF `DateTimeOriginal`. That one is covered by the test suite only.
+- **The import was driven through the binary, not through the panel.** The
+  app's own import action — `CLIEngine.importCard` streaming into the progress
+  bar — has still not run against a card.
+
+Before a card is to hand, a stand-in gets the dry-run status path but nothing
+else: make a Fujifilm-shaped tree into a disk image and attach it **without**
+`-nobrowse`, or `Volumes.detectCards` skips it as a hidden volume (it passes
+`.skipHiddenVolumes` to `mountedVolumeURLs`) while `--source` reads it
+happily. Mount, unmount and eject cannot be rehearsed that way at all:
+`DiskutilService` filters out `BusProtocol == "Disk Image"` on purpose, so
+such a volume pairs with no device and `--probe` prints `disk=?` for it.
 
 ## Architecture
 
@@ -274,9 +290,10 @@ tagged — cutting the release is the author's.
   import finished or failed.
 - Automatic import on insertion, opt-in, off by default.
 - String Catalog, English and French.
-- Live test with a real card: insert, status, mount, unmount, eject with and
-  without a full backup, import with progress, stop mid-import and resume.
-  This is the part no fixture can stand in for.
+- Live test through the panel itself: the import action, its progress bar, and
+  the day strip's right-click "back up this day". The CLI side of all of it is
+  checked with a card (see "Status"); what has not run against a card is the
+  app driving it.
 
 The CI job building `App/` on a `macos-26` runner is already in
 `.github/workflows/ci.yml`.
