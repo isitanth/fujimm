@@ -83,7 +83,10 @@ struct FujimmBarApp: App {
 
     var body: some Scene {
         MenuBarExtra {
+            // Without this the window's own background shows around the
+            // panel's card as a lighter frame: two stacked glass surfaces.
             FujimmPanel(store: store)
+                .clearWindowBackground()
         } label: {
             Image(systemName: store.menuBarSymbol)
         }
