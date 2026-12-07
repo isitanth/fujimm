@@ -185,18 +185,20 @@ final class BarStore {
 
         let destination = self.destination
         let targets = cards.filter { !$0.state.isImporting }.map(\.info)
-        await withTaskGroup(of: (String, Result<RunSummary, Error>).self) { group in
-            for info in targets {
-                group.addTask {
-                    do {
-                        return (info.id, .success(try await engine.report(for: info, destination: destination, deep: false)))
-                    } catch {
-                        return (info.id, .failure(error))
-                    }
-                }
-            }
-            for await (id, result) in group {
-                apply(result, to: id)
+        // One after another, not in a task group. There are one or two cards
+        // and each report is a subprocess that answers in tens of milliseconds,
+        // so running them at once wins nothing measurable — and the group cost
+        // a bug that appeared only in release builds: the child task's result
+        // never reached the `for await`, so nothing was ever applied and the
+        // panel sat on "Checking…" with an empty day strip. Debug builds were
+        // fine, which is the worst way for a defect to behave, and adding a
+        // print to find it made it go away.
+        for info in targets {
+            do {
+                let report = try await engine.report(for: info, destination: destination, deep: false)
+                apply(.success(report), to: info.id)
+            } catch {
+                apply(.failure(error), to: info.id)
             }
         }
     }
