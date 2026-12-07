@@ -62,6 +62,17 @@ extension GlassMenuTheme {
         theme.glassTint = Color.black.opacity(0.42)
         return theme
     }()
+
+    /// The same look, with the card filling its window instead of floating
+    /// inside it. For the real `MenuBarExtra` only: that window draws glass of
+    /// its own, so an inset card leaves a lighter frame around the panel. The
+    /// floating inset is still right for the snapshots and previews, which
+    /// compose the panel onto a wallpaper themselves.
+    static let fujimmMenuBar: GlassMenuTheme = {
+        var theme = GlassMenuTheme.fujimm
+        theme.cardInset = 0
+        return theme
+    }()
 }
 
 #Preview("Partly backed up") {

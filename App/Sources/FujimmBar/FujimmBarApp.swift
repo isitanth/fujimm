@@ -83,10 +83,16 @@ struct FujimmBarApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            // Without this the window's own background shows around the
-            // panel's card as a lighter frame: two stacked glass surfaces.
-            FujimmPanel(store: store)
-                .clearWindowBackground()
+            // cardInset 0 here, 6 everywhere else. The kit insets its card
+            // from the window edge, which assumes the window behind it shows
+            // nothing; a Tahoe menu bar window draws its own glass, so that
+            // gap was a lighter frame all the way around the panel. Filling
+            // the window leaves one visible surface.
+            //
+            // containerBackground(.clear, for: .window) is the API that ought
+            // to do this properly, and it does not reach the window
+            // MenuBarExtra makes — tried on 27.2.1, no effect at all.
+            FujimmPanel(store: store, theme: .fujimmMenuBar)
         } label: {
             Image(systemName: store.menuBarSymbol)
         }
