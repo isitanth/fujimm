@@ -199,7 +199,14 @@ Without the flag, output is byte-for-byte unchanged.
 - a line as each file *starts*, so `file` always names the file in flight,
   plus at most one about every ~100 ms while that file copies;
 - `rate` in bytes per second, `eta` in seconds, both omitted while there is
-  nothing yet to divide by;
+  nothing yet to divide by, and both omitted throughout a dry run, where no
+  bytes are copied and a rate taken from the bytes scanned would read in the
+  tens of GB/s;
+- `bytesDone` is clamped to `bytesTotal`, which is fixed at scan time: a source
+  file that grows mid-run cannot drive a consumer's progress bar past 1;
+- `file` is where the file is headed absent a name clash. The `-1` suffix is
+  chosen while the file is written, after the line has gone out, so a clash
+  shows the unsuffixed path and the summary's `renamed` reports it;
 - `--progress` without `--json` is a usage error, exit 2. Refused rather than
   ignored: a caller that asked for progress and got a silent run would wait
   for lines that are never coming;
@@ -211,12 +218,15 @@ Without the flag, output is byte-for-byte unchanged.
 
 Two details that are contract and easy to lose:
 
-- **`byDay.planned` and `byDay.skipped` are the top-level keys of the same
-  name split by day**, not a second definition. The breakdown therefore always
-  sums to the header, and a real run reports `planned: 0` for every day —
-  nothing is left planned once the copying has happened, and what failed is in
-  `failures`. So `planned == 0` means "this day is safe" only of a dry run,
-  which is the only place `BarStore.days(from:)` reads it.
+- **`byDay.planned` is everything of that day the run did not put at the
+  destination**, which is not the same as the top-level `planned` split by day
+  in every mode. In a dry run it is exactly that, and a clean run reports 0
+  everywhere; but a run that failed or was interrupted reports what is still on
+  the card, files it never reached included. That matters because
+  `DayBucket.init(entry:)` matches `case (0?, _)` first and maps it straight to
+  `.backedUp`: had `planned` stayed "the top-level key, split", an interrupted
+  import would have handed the panel a document claiming every day was safe.
+  `skipped` *is* the top-level `skipped` split by day.
 - **`bytes` is every scanned byte of that day**, planned or already there;
   `plannedBytes` is the planned subtotal.
 

@@ -49,8 +49,10 @@ After any UI change in `App/`, render the snapshots and look at them.
 
 - CLI: `Sources/fujimm/`. `main.swift` is the run as top-level statements
   (orchestration and policy); `Scanner` decides what and where, `Copier`
-  decides how. Tests in `Tests/fujimmTests` spawn the binary against
-  synthetic fixture cards (`Fixtures.swift`, `Harness.swift`).
+  decides how. `DayTally` is the per-day figures the text plan tree and the
+  JSON `byDay` share, so the two cannot disagree; `Progress` writes the
+  `--progress ndjson` lines. Tests in `Tests/fujimmTests` spawn the binary
+  against synthetic fixture cards (`Fixtures.swift`, `Harness.swift`).
 - App: `App/` (own `Package.swift`, Swift 6, macOS 14+).
   - `GlassMenuKit`: reusable panel components. Design only, no fujimm types.
     Icons are data (`PanelIcon`), sizes and fonts live in `GlassMenuTheme`.

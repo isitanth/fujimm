@@ -18,9 +18,13 @@ holds and how much of it is already at the destination.
           "bytes":2680000000,"planned":10,"skipped":21}]
 ```
 
-`planned` and `skipped` are the top-level keys of the same name split by day,
-so the breakdown always adds up to the header. Answering "is this day already
-backed up?" previously meant one run per day with `--since` and `--until`.
+`skipped` is that day's share of the top-level `skipped`. `planned` is
+everything of that day the run did not put at the destination: the top-level
+`planned` split by day in a dry run, `0` after a clean one, and what is still
+on the card after a run that failed or was interrupted — files it never
+reached included. So `planned == 0` always means "nothing of this day is
+left". Answering "is this day already backed up?" previously meant one run per
+day with `--since` and `--until`.
 
 ### `--progress ndjson`
 
@@ -32,9 +36,11 @@ JSON object per line, the summary last:
 ```
 
 A line as each file starts, and at most about every 100 ms while a large file
-copies. `rate` and `eta` are optional. `--progress` exists because the human
-progress bar is written to the terminal only, so a program calling fujimm saw
-nothing at all between the first byte and the summary.
+copies. `rate` and `eta` are optional, and are left out of a dry run entirely —
+nothing is being copied there, so a rate taken from the bytes scanned would be
+wrong by orders of magnitude. `--progress` exists because the human progress
+bar is written to the terminal only, so a program calling fujimm saw nothing at
+all between the first byte and the summary.
 
 Ctrl-C is unchanged — partial file removed, summary printed, exit 130 — and is
 now covered by a test, which the progress stream is what made possible.

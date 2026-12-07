@@ -7,11 +7,16 @@ import Foundation
 /// tree and the `--json` summary's `byDay`. They used to be two loops over the
 /// same items, and only one of them counted sidecars.
 ///
-/// `planned` and `skipped` are the summary's own `planned` and `skipped` keys
-/// split by day — same meaning, same arithmetic — so they sum to the top-level
-/// figures in every mode. A real run therefore reports `planned: 0` for every
-/// day, because nothing is left planned once the copying has happened; what
-/// could not be copied is in `failures`.
+/// `skipped` is the summary's own `skipped` key split by day: files already at
+/// the destination.
+///
+/// `planned` is everything of that day the run did *not* put at the
+/// destination — so in a dry run it is the top-level `planned` split by day,
+/// and a run that completes cleanly reports 0 everywhere. It deliberately is
+/// not "the top-level `planned`, split" in every mode: a run that fails or is
+/// interrupted leaves files on the card, and reporting 0 for them would tell a
+/// consumer the day is safe. `planned == 0` has to mean "nothing of this day is
+/// left", whatever ended the run.
 struct DayTally {
     let day: String
     var photos = 0
@@ -44,18 +49,38 @@ struct DayTally {
             byDay[item.date.day] = e
         }
 
+        // How many of each day's files the run actually reached. SIGINT breaks
+        // the copy loop, so on an interrupted run most days have no record at
+        // all, and those files are still only on the card.
+        var reached: [String: Int] = [:]
+
         for record in records {
             let day = record.item.date.day
             guard var e = byDay[day] else { continue }
+            reached[day, default: 0] += 1
             switch record.outcome {
-            case .wouldCopy:        e.planned += 1
-            case .skippedIdentical: e.skipped += 1
-            // Copied, overwritten, renamed, failed and interrupted are counted
-            // at the top level only; adding them here would mean adding keys to
-            // the contract, and the panel asks the question "is this day safe?"
-            // of a dry run.
-            default:                break
+            case .wouldCopy:
+                e.planned += 1
+            case .skippedIdentical:
+                e.skipped += 1
+            case .failed, .interrupted:
+                // Still on the card, so still to do. The top level reports
+                // these as `failed` and as nothing at all; here they are what
+                // stops the day from reading as safe.
+                e.planned += 1
+            case .copied, .overwritten, .renamed:
+                // At the destination now. A dry run's `.renamed` is the one
+                // exception, and it stays out of `planned` on purpose: the
+                // top-level `planned` excludes clashes too and counts them in
+                // `renamed`, so the dry-run breakdown still sums to it.
+                break
             }
+            byDay[day] = e
+        }
+
+        // Files the run never got to at all.
+        for (day, var e) in byDay {
+            e.planned += e.files - (reached[day] ?? 0)
             byDay[day] = e
         }
 

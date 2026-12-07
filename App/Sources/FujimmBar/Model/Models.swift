@@ -79,8 +79,11 @@ struct ImportProgress: Hashable, Sendable {
     var bytesPerSecond: Double
     var eta: TimeInterval?
 
+    /// Clamped, so a bar cannot be driven past its own track. 1.2.0 never
+    /// reports more bytes done than there are, but an older binary — or one
+    /// whose card grew mid-run — is not something to take on trust here.
     var fraction: Double {
-        bytesTotal > 0 ? Double(bytesDone) / Double(bytesTotal) : 0
+        bytesTotal > 0 ? min(1, Double(bytesDone) / Double(bytesTotal)) : 0
     }
 
     static let starting = ImportProgress(

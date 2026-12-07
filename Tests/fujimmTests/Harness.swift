@@ -135,14 +135,39 @@ enum Harness {
             if fire { p.interrupt() }
         }
 
-        try p.run()
+        // Drain from the termination handler, not after waitUntilExit: stop the
+        // readability handler first, so it cannot be mid-read, then take what it
+        // never reached. Two readers on one descriptor can otherwise split a
+        // line between them or append it out of order — the same reason
+        // ProcessRunner.swift in App/ does it here rather than afterwards.
+        let drained = DispatchSemaphore(value: 0)
+        p.terminationHandler = { finished in
+            if let pipe = finished.standardOutput as? Pipe {
+                pipe.fileHandleForReading.readabilityHandler = nil
+                let rest = pipe.fileHandleForReading.readDataToEndOfFile()
+                lock.lock()
+                collected.append(rest)
+                lock.unlock()
+            }
+            drained.signal()
+        }
+
+        do {
+            try p.run()
+        } catch {
+            // The readability handler captures `p` strongly, so leaving it armed
+            // here would leak the Process, the Pipe and these buffers for the
+            // lifetime of the test run.
+            out.fileHandleForReading.readabilityHandler = nil
+            p.terminationHandler = nil
+            throw error
+        }
         p.waitUntilExit()
-        out.fileHandleForReading.readabilityHandler = nil
-        let tail = out.fileHandleForReading.readDataToEndOfFile()
+        drained.wait()
+
         let errData = err.fileHandleForReading.readDataToEndOfFile()
 
         lock.lock()
-        collected.append(tail)
         let stdout = collected
         let didSignal = signalled
         lock.unlock()

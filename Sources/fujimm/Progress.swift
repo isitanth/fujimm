@@ -29,11 +29,20 @@ final class ProgressReporter {
     private let minimumInterval: TimeInterval = 0.1
     private var lastTick: Date
 
-    init(total: Int, totalBytes: Int64, start: Date = Date()) {
+    /// Whether `rate` and `eta` are worth stating at all. A dry run copies
+    /// nothing, yet its byte counter still advances by each item's size, so a
+    /// rate computed from it is the speed of *scanning* — tens of GB/s, with an
+    /// eta of zero — presented in the fields a caller binds a transfer rate to.
+    /// Better to omit them, which the contract already allows, than to publish
+    /// a figure that is wrong by three orders of magnitude.
+    private let reportsRate: Bool
+
+    init(total: Int, totalBytes: Int64, start: Date = Date(), reportsRate: Bool = true) {
         self.total = total
         self.totalBytes = totalBytes
         self.start = start
         self.lastTick = start
+        self.reportsRate = reportsRate
     }
 
     /// A file boundary: always emitted, whatever the throttle says, because it
@@ -53,18 +62,25 @@ final class ProgressReporter {
         let now = Date()
         lastTick = now
 
+        // `bytesTotal` is fixed at scan time from each item's size, while
+        // `bytesDone` is what the copy actually read. A source file that grew
+        // between the two — a camera still flushing a clip, or anything else
+        // writing to the tree — would push the counter past the total and hand
+        // a consumer a fraction above 1. Never report more than the whole.
+        let done = min(bytesDone, totalBytes)
+
         var line = """
         {"event":"progress","index":\(index),"total":\(total),\
-        "file":\(jsonString(path)),"bytesDone":\(bytesDone),\
+        "file":\(jsonString(path)),"bytesDone":\(done),\
         "bytesTotal":\(totalBytes)
         """
 
         let elapsed = now.timeIntervalSince(start)
-        if elapsed > 0.001, bytesDone > 0 {
-            let rate = Double(bytesDone) / elapsed
+        if reportsRate, elapsed > 0.001, done > 0 {
+            let rate = Double(done) / elapsed
             line += ",\"rate\":\(Int64(rate))"
-            if totalBytes > bytesDone {
-                line += ",\"eta\":\(Int((Double(totalBytes - bytesDone) / rate).rounded()))"
+            if totalBytes > done {
+                line += ",\"eta\":\(Int((Double(totalBytes - done) / rate).rounded()))"
             } else {
                 line += ",\"eta\":0"
             }

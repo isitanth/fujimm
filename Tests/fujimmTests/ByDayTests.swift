@@ -52,8 +52,49 @@ final class ByDayTests: XCTestCase {
         let files = sum(entries, "photos") + sum(entries, "videos") + sum(entries, "other")
         XCTAssertEqual(files, json["scanned"] as? Int)
         XCTAssertEqual(sum(entries, "skipped"), json["skipped"] as? Int)
-        // Nothing is left planned once the copying has happened.
+        // Zero here because this run *completed* — every file reached the
+        // destination — not because a real run always reports zero. An
+        // interrupted one must not, which is the next test.
+        XCTAssertEqual(json["copied"] as? Int, FixtureCard.expectedMediaCount)
         XCTAssertEqual(sum(entries, "planned"), 0)
+    }
+
+    /// The mode that makes `planned` worth trusting: Ctrl-C part-way through.
+    /// A day the run never reached still holds every one of its files, and
+    /// reporting 0 for it would tell the panel — which reads `planned == 0` as
+    /// "backed up" — that a card is safe while most of it is only on the card.
+    func testAnInterruptedRunStillReportsWhatIsOnTheCard() throws {
+        let sandbox = try Sandbox()
+        let card = try sandbox.card("card")
+        // Big enough, and enough of them, that the signal lands mid-run.
+        for n in 0..<24 {
+            try writeFixture(card.images.appendingPathComponent(String(format: "DSCF%04d.RAF", n)),
+                             bytes: 2 * 1024 * 1024,
+                             day: n < 12 ? FixtureCard.dayA : FixtureCard.dayB)
+        }
+        let dest = try sandbox.directory("dest")
+
+        let run = try Harness.runInterrupted(
+            sandbox.arguments(source: card.root, dest: dest,
+                              ["--json", "--progress", "ndjson"]),
+            onceLineMatches: { $0.contains("\"event\":\"progress\"") }
+        )
+        XCTAssertEqual(run.exitCode, 130)
+
+        let json = try XCTUnwrap(run.json)
+        XCTAssertEqual(json["status"] as? String, "interrupted")
+
+        let entries = try byDay(run)
+        let files = sum(entries, "photos") + sum(entries, "videos") + sum(entries, "other")
+        XCTAssertEqual(files, json["scanned"] as? Int)
+
+        // Everything the run did not put at the destination is still planned —
+        // the files it failed on, the one it was copying, and every file it
+        // never reached.
+        let copied = try XCTUnwrap(json["copied"] as? Int)
+        XCTAssertEqual(sum(entries, "planned"), files - copied - sum(entries, "skipped"))
+        XCTAssertGreaterThan(sum(entries, "planned"), 0,
+                             "an interrupted run must not report every day as done")
     }
 
     /// Every byte of the day, planned or already there — `plannedBytes` is the

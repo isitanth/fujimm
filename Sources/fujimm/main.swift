@@ -244,7 +244,8 @@ let start = Date()
 // Nil unless --progress was given, which is what keeps stdout byte-for-byte
 // what 1.1.1 printed for everybody who did not ask for it.
 let reporter: ProgressReporter? = options.progress == .ndjson
-    ? ProgressReporter(total: allItems.count, totalBytes: totalBytes, start: start)
+    ? ProgressReporter(total: allItems.count, totalBytes: totalBytes, start: start,
+                       reportsRate: !options.dryRun)
     : nil
 
 if !options.dryRun {

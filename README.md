@@ -212,11 +212,14 @@ with no counts to report. `fujimm --list --json` is its own document again:
 `{"cards":[…]}`, or `{"status":"no-card","cards":[],"imported":0}` with exit 1.
 
 `byDay` is the summary split by shooting day, in day order. `photos`, `videos`
-and `other` count what was scanned for that day and `bytes` is all of it;
-`planned` and `skipped` are the top-level keys of the same name for that day,
-so the breakdown always adds up to the header. A day that a filter removed
-entirely is absent rather than empty, and a real run reports `planned: 0`
-everywhere — nothing is left planned once the copying has happened.
+and `other` count what was scanned for that day and `bytes` is all of it.
+`skipped` is that day's share of the top-level `skipped`: files already at the
+destination. `planned` is everything of that day the run did **not** put at the
+destination, so in a dry run it is the top-level `planned` split by day, a
+clean run reports `0` everywhere, and a run that failed or was interrupted
+reports what is still only on the card — including files it never reached.
+`planned == 0` therefore means "nothing of this day is left", whatever ended
+the run. A day a filter removed entirely is absent rather than empty.
 
 ### Progress
 
@@ -227,11 +230,16 @@ stdout ahead of the summary:
 {"event":"progress","index":60,"total":144,"file":"2026-08-05/Photos/DSCF6892.RAF","bytesDone":3420000000,"bytesTotal":12600000000,"rate":123700000,"eta":124}
 ```
 
-`index` is the file being copied of `total`, `file` is its path relative to
-`--dest`, `rate` is bytes per second and `eta` seconds remaining. `rate` and
-`eta` are omitted while there is nothing yet to divide by. A line goes out as
-each file starts and at most about every 100 ms while a large one copies; the
-summary is still the last line, interruption included. Without the flag
+`index` is the file being copied of `total`, and `file` is where it is headed
+relative to `--dest` — the path it takes absent a name clash, since the `-1`
+suffix is chosen while the file is being written and the line goes out before
+that; the summary's `renamed` count is what reports those. `bytesDone` never
+exceeds `bytesTotal`. `rate` is bytes per second and `eta` seconds remaining,
+both omitted while there is nothing yet to divide by, and both omitted
+altogether in a dry run, where nothing is being copied and a rate computed
+from the bytes scanned would be wrong by orders of magnitude. A line goes out
+as each file starts and at most about every 100 ms while a large one copies;
+the summary is still the last line, interruption included. Without the flag
 nothing is added to stdout.
 
 ## License
