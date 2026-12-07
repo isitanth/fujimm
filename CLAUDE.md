@@ -93,6 +93,9 @@ The file is a reminder with teeth, not a sandbox.
 
 - `docs/claude-code/assess-and-plan.md`: assess the dev setup and plan stable
   development; run it first.
-- `docs/claude-code/menubar-kickoff.md`: phase 1 (CLI) and phase 2 (app) briefs.
+- `docs/claude-code/menubar-kickoff.md`: the phase 1 (CLI) brief; its phase 2
+  brief is superseded.
+- `docs/claude-code/phase-2-ship.md`: phase 2, one build, ad-hoc signed and
+  shipped. The current brief.
 - `docs/claude-code/glassmenukit-integration.md`: reuse the panel kit in
   another project.

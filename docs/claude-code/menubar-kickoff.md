@@ -63,58 +63,12 @@ docs/menubar-app.md that is now out of date, and fix that doc.
 
 ## Phase 2: the real menu bar app
 
-```text
-Read CLAUDE.md and docs/menubar-app.md first, especially "Final design" and
-"Decisions taken". App/ holds the app with its final panel design, running
-on demo data or, with --live, on the fujimm binary. Keep its architecture:
-the app calls the fujimm binary and shows the answer; it never
-re-implements import policy. Keep the panel design as it is: layout, row
-anatomy, action shapes, colours. Ask me before changing any of it.
+**Superseded on 7 December 2026 by `phase-2-ship.md`.** This brief assumed
+Developer ID signing and notarization; decision 7 in `docs/menubar-app.md`
+dropped both, which collapses phase 2 into a single build. Use
+`phase-2-ship.md` instead — it covers the same ground plus installing,
+distributing and the live test through the panel, ordered so that a session
+which runs long still ends in something installable.
 
-Goal: turn it into an app I can keep running. Branch: feature/menubar-bundle,
-from the branch that has phase 1.
-
-1. scripts/bundle-app.sh: build the CLI (root package) and the app (App/)
-   with -c release, assemble App/build/FujimmBar.app (Info.plist:
-   LSUIElement, bundle id com.isitanth.FujimmBar, version from
-   Options.version), copy the fujimm binary into Contents/MacOS, ad-hoc
-   sign (Developer ID later). The app always uses this embedded copy;
-   CLIEngine already finds it through Bundle.main, and FUJIMM_PATH stays as
-   a development override. Remove the setActivationPolicy call once
-   LSUIElement is set.
-
-2. Open at login with SMAppService.mainApp, wired to the Settings toggle.
-
-3. Replace the 20 s poll in BarStore with a DiskArbitration session (disk
-   appeared, disappeared, description changed) on the main queue. Keep the
-   NSWorkspace observers.
-
-4. Notifications (UserNotifications), one per event: a camera card was
-   inserted, with its backup state and a "Back up" action; an import
-   finished or failed.
-
-5. Automatic import, opt-in: a Settings toggle "Back up new cards
-   automatically", off by default. When on, a Fujifilm card that is not
-   fully backed up starts an import on insertion. It never ejects on its
-   own, whatever "Eject after a clean import" says.
-
-6. A String Catalog, English (source) and French, for every user-facing
-   string: Views/Presentation.swift, FujimmPanel, CardPlatter, PanelChrome,
-   SettingsView, the eject alert and the notifications. The app follows the
-   Mac's language.
-
-7. Check on screen what snapshots cannot show, and report:
-   - the real Liquid Glass of the panel: adjust GlassMenuTheme.fujimm's
-     glassTint (0.42 black today) if it is too dark or too light, and say
-     which value you kept;
-   - the day strip: two-finger swipe on a trackpad, chevrons with a mouse.
-
-8. Live-test with a real card: insert, check status, mount/unmount, eject
-   with and without a full backup, import with progress, stop mid-import and
-   resume, back up a single day from the strip's right-click menu.
-
-After every UI change run `swift run FujimmBar --snapshot .build/shots` and
-look at the PNGs. Do not change GlassMenuKit's public API without saying
-why; it is meant to be reused elsewhere. Conventional commits, push the
-branch, report CI. Do not merge.
-```
+The brief it replaced is in this file's history (`git log -p` on it) if the
+Developer ID route is ever revisited.

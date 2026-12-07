@@ -119,12 +119,37 @@ Same reasoning as the CLI's eject gate: eject is the step right before
 formatting in camera. "Eject after a clean import" passes `--eject`, so the
 CLI's own gate decides.
 
-**7. Distribution outside the Mac App Store.**
-The App Sandbox would block running an external binary and mounting
-volumes. Plan: Developer ID signing, notarization, the `fujimm` binary
-embedded in the bundle and signed with the same identity. Reading a card
-triggers the macOS prompt for access to removable volumes, attributed to the
-app.
+**7. Distribution outside the Mac App Store, ad-hoc signed, not notarized.**
+*Revised 7 December 2026.* The App Sandbox would block running an external
+binary and mounting volumes, so the Mac App Store was never an option. The
+original plan was Developer ID signing and notarization; that needs a paid
+Apple Developer Program membership, and the decision is to ship without one.
+The author is the primary user, the few other users are told what they are
+installing, and a $99/yr subscription is not worth paying for an app with a
+handful of users.
+
+What that costs, written down so it is not rediscovered as a bug:
+
+- **Ad-hoc signing is mandatory, not optional.** On Apple Silicon every
+  executable must carry at least an ad-hoc signature to run at all, so
+  `codesign --sign -` is part of the build, not a nicety.
+- **The quarantine flag is what bites users, not Gatekeeper's policy.** A
+  downloaded ad-hoc app usually fails with "damaged and can't be opened", and
+  right-click → Open does *not* reliably clear it the way it does for a
+  Developer-ID-signed-but-unnotarized app. The install instruction is
+  `xattr -dr com.apple.quarantine /Applications/FujimmBar.app`. Disabling SIP
+  does not help with this: SIP and the quarantine attribute are separate
+  mechanisms, and the author's own machine having SIP off says nothing about
+  anyone else's.
+- **Every rebuild re-asks for removable-volume access.** TCC keys its grant to
+  the code signature, and an ad-hoc signature's designated requirement pins
+  the cdhash, so a new build is a different app as far as TCC is concerned.
+  Acceptable for a tool whose user rebuilds it himself; it will look like a
+  bug to anyone who does not know.
+- **No automatic updates.** Sparkle wants a signed feed; downloads are manual.
+
+Reading a card triggers the macOS prompt for access to removable volumes,
+attributed to the app.
 
 **8. Toolchain.**
 Swift 6 language mode, macOS 14 minimum (Observation, `openSettings`),
@@ -278,22 +303,38 @@ Weather replica, FujimmBar on demo data, live list and status, snapshots.
 README's "Machine-readable output" section and the CHANGELOG entry. Not
 tagged — cutting the release is the author's.
 
-**Phase 2: a real app.**
-- `scripts/bundle-app.sh`: `swift build -c release`, then assemble
-  `FujimmBar.app` (Info.plist with `LSUIElement`, bundle id, version), embed
-  the fujimm binary in `Contents/MacOS`, sign (ad hoc locally, Developer ID
-  for release).
-- Login item with `SMAppService.mainApp`; Settings toggle wired.
-- DiskArbitration session replacing the 20 s poll (disk appeared,
-  disappeared, description changed).
-- Notifications: card inserted (with its state and a Back up action),
-  import finished or failed.
-- Automatic import on insertion, opt-in, off by default.
-- String Catalog, English and French.
-- Live test through the panel itself: the import action, its progress bar, and
-  the day strip's right-click "back up this day". The CLI side of all of it is
-  checked with a card (see "Status"); what has not run against a card is the
-  app driving it.
+**Phase 2: a real app, and shipped.** One build, not four: decision 7 dropped
+notarization, which was the only part that needed anything the author does not
+already have. The brief is `docs/claude-code/phase-2-ship.md`. In order, with
+the ship line marked:
+
+1. `scripts/bundle-app.sh` — assemble `FujimmBar.app` (Info.plist with
+   `LSUIElement`, bundle id, version read from `Options.version`), embed the
+   `fujimm` binary in `Contents/MacOS`, ad-hoc sign inner binary first then
+   the bundle, verify. Drop the `setActivationPolicy(.accessory)` call once
+   `LSUIElement` is set.
+2. Install and distribute: a DMG, an `/Applications` install step, and the
+   `xattr -dr com.apple.quarantine` instruction in the README.
+3. Login item with `SMAppService.mainApp`; the Settings toggle wired to it.
+   Requires the app to live in `/Applications` — registering from the build
+   directory breaks when it moves.
+4. DiskArbitration session replacing the 20 s poll (disk appeared,
+   disappeared, description changed), keeping the NSWorkspace observers.
+5. Notifications: card inserted (with its state and a Back up action), import
+   finished or failed.
+6. **Live test through the panel itself** — the import action, its progress
+   bar, stopping mid-import and resuming, and the day strip's right-click
+   "back up this day". The CLI side of all of it is checked with a card (see
+   "Status"); the app driving it has never run against one, and it is the only
+   part of the chain with no real-hardware coverage at all. *Ship line: this
+   is the last thing that must be done before a build goes out.*
+7. Optional, droppable without blocking the ship: opt-in automatic import on
+   insertion (off by default, never ejects on its own), and a String Catalog
+   in English and French.
+
+Still missing and nobody's code: an app icon. `bundle-app.sh` should pick up
+`App/Resources/AppIcon.icns` when it exists and ship the generic icon when it
+does not, so adding one later is a drop-in.
 
 The CI job building `App/` on a `macos-26` runner is already in
 `.github/workflows/ci.yml`.
@@ -325,6 +366,11 @@ The CI job building `App/` on a `macos-26` runner is already in
 7. **No `--by-day` flag** (1.2.0). The figures cost one pass over items
    already in memory, and a flag the app would always pass is not an option,
    it is the contract.
+8. **Ship ad-hoc signed, unnotarized, no paid Apple account** (7 December).
+   Supersedes the Developer ID plan; the consequences are decision 7 above.
+9. **Phase 2 is one build.** Everything up to the live test through the panel,
+   with automatic import and the French localisation explicitly droppable, so
+   a long session still ends in something installable.
 
 ## Running the mockup
 
