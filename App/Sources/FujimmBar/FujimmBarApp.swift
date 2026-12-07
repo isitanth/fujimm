@@ -93,6 +93,7 @@ struct FujimmBarApp: App {
             // to do this properly, and it does not reach the window
             // MenuBarExtra makes — tried on 27.2.1, no effect at all.
             FujimmPanel(store: store, theme: .fujimmMenuBar)
+                .clearsPanelWindowBackground()
         } label: {
             Image(systemName: store.menuBarSymbol)
         }
