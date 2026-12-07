@@ -60,7 +60,16 @@ final class BarStore {
     /// Live (the fujimm binary and diskutil) with `--live` or
     /// FUJIMM_BAR_LIVE=1, demo data otherwise.
     static func makeDefault() -> BarStore {
-        let wantsLive = CommandLine.arguments.contains("--live")
+        // A bundled app is always live. Nobody double-clicking FujimmBar.app
+        // passes --live, and the bundle ships its own fujimm in Contents/MacOS
+        // for exactly this purpose — without the check, the installed app would
+        // open on demo data and show cards that are not in the reader.
+        //
+        // `swift run FujimmBar` keeps demo data unless asked, which is what the
+        // mockup workflow and the snapshot renderer rely on.
+        let isAppBundle = Bundle.main.bundleURL.pathExtension == "app"
+        let wantsLive = isAppBundle
+            || CommandLine.arguments.contains("--live")
             || ProcessInfo.processInfo.environment["FUJIMM_BAR_LIVE"] == "1"
         if wantsLive, let binary = CLIEngine.locate() {
             return BarStore(
@@ -76,7 +85,9 @@ final class BarStore {
             disks: world,
             isLive: false,
             engineDescription: wantsLive
-                ? "Demo data: fujimm not found (set FUJIMM_PATH)"
+                ? (isAppBundle
+                    ? "Demo data: no fujimm in the bundle — rebuild with scripts/bundle-app.sh"
+                    : "Demo data: fujimm not found (set FUJIMM_PATH)")
                 : "Demo data (launch with --live to use fujimm)"
         )
     }

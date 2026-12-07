@@ -69,9 +69,13 @@ struct FujimmBarApp: App {
     @State private var store: BarStore
 
     init() {
-        // No Dock icon, no main menu: a menu bar app. The bundled .app (phase 2)
-        // sets LSUIElement in Info.plist instead.
-        NSApplication.shared.setActivationPolicy(.accessory)
+        // No Dock icon, no main menu: a menu bar app. The bundle's Info.plist
+        // sets LSUIElement, which is the proper way and applies before launch;
+        // this call is for `swift run`, where there is no Info.plist at all and
+        // without it the mockup takes a Dock icon and a menu bar.
+        if Bundle.main.bundleURL.pathExtension != "app" {
+            NSApplication.shared.setActivationPolicy(.accessory)
+        }
         let store = BarStore.makeDefault()
         store.start()
         _store = State(initialValue: store)

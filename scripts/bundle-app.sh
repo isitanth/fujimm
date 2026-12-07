@@ -1,0 +1,178 @@
+#!/usr/bin/env bash
+#
+# Assemble App/build/FujimmBar.app from the two packages, ad-hoc signed.
+#
+# There is no paid Apple Developer account and there will not be one (see
+# docs/menubar-app.md, decision 7), so the bundle is signed with `codesign
+# --sign -` and never notarized. That is not laziness about signing: on Apple
+# Silicon an executable with no signature at all does not run, so the ad-hoc
+# signature is load-bearing. What it does not do is satisfy Gatekeeper for
+# anyone who downloads the app — see `--dmg` below and the README.
+#
+#   scripts/bundle-app.sh             build and assemble the bundle
+#   scripts/bundle-app.sh --install   also copy it into /Applications
+#   scripts/bundle-app.sh --dmg       also build a DMG to hand out
+#
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+APP="$ROOT/App"
+BUILD="$APP/build"
+BUNDLE="$BUILD/FujimmBar.app"
+CONTENTS="$BUNDLE/Contents"
+
+DO_INSTALL=0
+DO_DMG=0
+for arg in "$@"; do
+    case "$arg" in
+        --install) DO_INSTALL=1 ;;
+        --dmg)     DO_DMG=1 ;;
+        -h|--help) sed -n '3,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) echo "unknown option: $arg" >&2; exit 2 ;;
+    esac
+done
+
+# One source of truth for the version: the CLI's Options.version, which the
+# CHANGELOG and HelpTests already agree with. Fail rather than guess — a bundle
+# claiming the wrong version is worse than no bundle.
+VERSION="$(sed -n 's/.*static let version = "\([0-9][0-9.]*\)".*/\1/p' \
+    "$ROOT/Sources/fujimm/Options.swift" | head -1)"
+if [ -z "$VERSION" ]; then
+    echo "error: cannot read Options.version from Sources/fujimm/Options.swift" >&2
+    exit 1
+fi
+
+echo "==> building fujimm (CLI, release)"
+( cd "$ROOT" && swift build -c release )
+echo "==> building FujimmBar (app, release)"
+( cd "$APP" && swift build -c release )
+
+CLI_BIN="$ROOT/.build/release/fujimm"
+APP_BIN="$APP/.build/release/FujimmBar"
+for f in "$CLI_BIN" "$APP_BIN"; do
+    [ -x "$f" ] || { echo "error: missing build product: $f" >&2; exit 1; }
+done
+
+echo "==> assembling $BUNDLE"
+rm -rf "$BUNDLE"
+mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
+
+cp "$APP_BIN" "$CONTENTS/MacOS/FujimmBar"
+# The app runs this copy, not whatever is on PATH, so the two can never drift
+# apart: CLIEngine.locate() looks in the bundle first. FUJIMM_PATH still
+# overrides it for development.
+cp "$CLI_BIN" "$CONTENTS/MacOS/fujimm"
+
+# There is no app icon yet. Ship the generic one until there is, and pick one up
+# the moment it appears, so adding artwork later is a drop-in and not a change
+# to this script.
+ICON_ENTRY=""
+if [ -f "$APP/Resources/AppIcon.icns" ]; then
+    cp "$APP/Resources/AppIcon.icns" "$CONTENTS/Resources/AppIcon.icns"
+    ICON_ENTRY="    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>"
+    echo "    icon: App/Resources/AppIcon.icns"
+else
+    echo "    icon: none yet (generic); drop one at App/Resources/AppIcon.icns"
+fi
+
+# Quoted heredoc, placeholders substituted afterwards. An unquoted one expands
+# whatever it contains, and the first draft of this script had the words
+# `swift run` in a comment below: backticks, so the shell ran it, spliced its
+# output into the plist, and on a machine with a card inserted would have
+# started a real import from a build script. Nothing in a generated file should
+# be able to execute.
+cat > "$CONTENTS/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>FujimmBar</string>
+    <key>CFBundleDisplayName</key>
+    <string>FujimmBar</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.isitanth.FujimmBar</string>
+    <key>CFBundleExecutable</key>
+    <string>FujimmBar</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>@VERSION@</string>
+    <key>CFBundleVersion</key>
+    <string>@VERSION@</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+@ICON@
+    <!-- A menu bar app: no Dock icon, no main menu. LSUIElement is what
+         replaces the setActivationPolicy(.accessory) call, which now runs only
+         when the app is started outside a bundle by swift run. -->
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSHumanReadableCopyright</key>
+    <string>MIT</string>
+</dict>
+</plist>
+PLIST
+
+python3 - "$CONTENTS/Info.plist" "$VERSION" "$ICON_ENTRY" <<'SUBST'
+import pathlib, sys
+path, version, icon = sys.argv[1], sys.argv[2], sys.argv[3]
+p = pathlib.Path(path)
+text = p.read_text().replace("@VERSION@", version)
+# Drop the placeholder's whole line when there is no icon, rather than leaving
+# a blank one in the middle of the dict.
+text = "\n".join(
+    line for line in text.split("\n")
+    if line.strip() != "@ICON@" or icon
+).replace("@ICON@", icon)
+p.write_text(text)
+SUBST
+
+plutil -lint "$CONTENTS/Info.plist"
+
+# Inner binary first, then the bundle: signing the bundle seals what is inside
+# it, so a later signature on an inner file invalidates the outer one. Not
+# --deep, which is deprecated and signs in an order Apple no longer recommends.
+echo "==> ad-hoc signing"
+codesign --force --sign - "$CONTENTS/MacOS/fujimm"
+codesign --force --sign - "$BUNDLE"
+codesign --verify --verbose=2 "$BUNDLE"
+
+# The embedded binary has to work, not merely be present: a bundle that ships a
+# fujimm it cannot run looks, from the panel, exactly like a card with nothing
+# on it.
+EMBEDDED_VERSION="$("$CONTENTS/MacOS/fujimm" --version)"
+if [ "$EMBEDDED_VERSION" != "fujimm $VERSION" ]; then
+    echo "error: embedded binary reports '$EMBEDDED_VERSION', expected 'fujimm $VERSION'" >&2
+    exit 1
+fi
+
+if [ "$DO_INSTALL" = 1 ]; then
+    echo "==> installing to /Applications"
+    # Quit a running copy first, or the copy lands under a running binary.
+    osascript -e 'tell application "FujimmBar" to quit' 2>/dev/null || true
+    pkill -x FujimmBar 2>/dev/null || true
+    rm -rf "/Applications/FujimmBar.app"
+    cp -R "$BUNDLE" "/Applications/FujimmBar.app"
+    echo "    /Applications/FujimmBar.app"
+fi
+
+if [ "$DO_DMG" = 1 ]; then
+    echo "==> building DMG"
+    STAGE="$BUILD/dmg"
+    rm -rf "$STAGE" "$BUILD/FujimmBar-$VERSION.dmg"
+    mkdir -p "$STAGE"
+    cp -R "$BUNDLE" "$STAGE/FujimmBar.app"
+    ln -s /Applications "$STAGE/Applications"
+    hdiutil create -quiet -srcfolder "$STAGE" -volname "FujimmBar $VERSION" \
+        -format UDZO "$BUILD/FujimmBar-$VERSION.dmg"
+    rm -rf "$STAGE"
+    echo "    $BUILD/FujimmBar-$VERSION.dmg"
+fi
+
+echo
+echo "FujimmBar $VERSION — $BUNDLE"
+echo "ad-hoc signed, not notarized: anyone who DOWNLOADS this needs"
+echo "  xattr -dr com.apple.quarantine /Applications/FujimmBar.app"
+echo "Copying it locally, as --install does, sets no quarantine flag."

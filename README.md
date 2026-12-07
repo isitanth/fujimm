@@ -187,6 +187,38 @@ card is not an error, and `fujimm --json && post-process` should proceed. Pass
 `--fail-on-empty` for the old behaviour. An unreadable folder now exits `3` —
 it means photographs are still on the card.
 
+## FujimmBar, the menu bar app
+
+`App/` holds a menu bar app around the same binary: it shows what is on the
+card, which days are already backed up, and runs the import with a progress
+bar. It never re-implements any of the import policy — it calls `fujimm` and
+shows the answer.
+
+```bash
+scripts/bundle-app.sh --install    # build it and put it in /Applications
+scripts/bundle-app.sh --dmg        # also produce a DMG to hand out
+```
+
+The bundle embeds its own `fujimm`, so the app and the CLI it drives are always
+the same version, whatever is on your `PATH`.
+
+**It is signed ad hoc and not notarized.** There is no paid Apple Developer
+account behind it. Building and installing it yourself, as above, works
+without ceremony: a local copy carries no quarantine flag. But a copy you
+**download** does, and macOS will refuse it — usually with "damaged and can't
+be opened", and right-click → Open does not reliably get past that for an
+ad-hoc signature. Clear the flag explicitly:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/FujimmBar.app
+```
+
+Know what that means before you run it: you are installing an application
+whose publisher macOS cannot verify. Two consequences worth expecting rather
+than discovering — macOS asks for access to removable volumes the first time
+the app reads a card, and asks again after every rebuild, because the
+permission is tied to the signature; and there are no automatic updates.
+
 ## Machine-readable output
 
 `--json` replaces the report with a single-line summary, the last line on
