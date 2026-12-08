@@ -33,6 +33,12 @@ final class BarStore {
     @ObservationIgnored private var importTask: Task<Void, Never>?
     /// Live mode only: demo data has no disks to watch.
     @ObservationIgnored private var diskWatcher: DiskWatcher?
+    /// Where notices go. A NullNotifier unless the app set a real one: there
+    /// is none without an app bundle (Notifiers.makeForCurrentProcess).
+    @ObservationIgnored var notifier: any Notifying = NullNotifier()
+    @ObservationIgnored private var insertions = InsertionTracker()
+    /// Set by Stop, so the end of that run is not reported as a failure.
+    @ObservationIgnored private var stopRequested = false
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var isRefreshing = false
     @ObservationIgnored private var refreshQueued = false
@@ -211,6 +217,7 @@ final class BarStore {
             return
         }
 
+        defer { announceInsertions() }
         let destination = self.destination
         let targets = cards.filter { !$0.state.isImporting }.map(\.info)
         // One after another, not in a task group. There are one or two cards
@@ -242,6 +249,21 @@ final class BarStore {
         }
     }
 
+    /// After a successful refresh, with every card's dry run applied: a
+    /// card DiskArbitration has not reported before is an insertion
+    /// (InsertionTracker says exactly when). Live mode only, since the
+    /// volume UUIDs come from the watcher.
+    private func announceInsertions() {
+        guard let watcher = diskWatcher else { return }
+        for card in insertions.update(cards: cards, attached: watcher.attachedVolumeUUIDs) {
+            guard let uuid = card.device?.volumeUUID,
+                  let notice = Notice(.cardInserted(name: card.info.name, volumeUUID: uuid, state: card.state))
+            else { continue }
+            Log.notifications.notice("inserted: \(card.info.name, privacy: .public) \(uuid, privacy: .public)")
+            notifier.post(notice)
+        }
+    }
+
     static func days(from report: RunSummary) -> [DayBucket] {
         if let byDay = report.byDay {
             return byDay.map(DayBucket.init(entry:))
@@ -267,27 +289,55 @@ final class BarStore {
             options: ImportOptions(verify: verify, ejectWhenDone: ejectAfterImport && day == nil, day: day)
         )
         setState(.importing(.starting), for: id)
+        stopRequested = false
+        let name = card.info.name
         importTask = Task {
+            var summary: RunSummary?
+            var failure: Error?
             do {
                 for try await event in stream {
                     switch event {
                     case .progress(let progress):
                         setState(.importing(progress), for: id)
-                    case .finished(let summary):
-                        lastImport = summary
+                    case .finished(let last):
+                        lastImport = last
+                        summary = last
                     }
                 }
             } catch {
                 lastError = error.localizedDescription
+                failure = error
             }
             importTask = nil
             setState(.checking, for: id)
+            let outcome = ImportOutcome(summary: summary, error: failure, stopRequested: stopRequested)
+            if let notice = Notice(.importEnded(card: name, day: day, outcome: outcome)) {
+                notifier.post(notice)
+            }
             await refresh(.importEnded)
         }
     }
 
     func cancelImport() {
+        guard importTask != nil else { return }
+        stopRequested = true
         importTask?.cancel()
+    }
+
+    /// "Back up" on an insertion notification: the same import the panel's
+    /// button starts, under the same conditions, or nothing. The card is
+    /// found by volume UUID, since it may have been renamed or remounted
+    /// since the notification went out.
+    func backUp(volumeUUID: String) {
+        guard let card = cards.first(where: { $0.device?.volumeUUID == volumeUUID }) else {
+            Log.notifications.notice("back up: no card with volume \(volumeUUID, privacy: .public) any more")
+            return
+        }
+        guard card.state.canImport, !isImporting else {
+            Log.notifications.notice("back up: \(card.info.name, privacy: .public) is \(card.state.title, privacy: .public), not started")
+            return
+        }
+        startImport(card.id)
     }
 
     /// Dry run with --verify: hashes both sides, so it reads the whole card.

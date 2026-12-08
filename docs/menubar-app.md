@@ -94,6 +94,34 @@ Refresh triggers, each logged with its source (`log show --predicate
 - Demo mode has no watcher: it refreshes once at launch and on the triggers
   above.
 
+Notifications (UserNotifications, the bundled app only), one per event:
+
+- **A Fujifilm card was inserted**, with its backup state, and a "Back up"
+  action when the panel would offer one. What counts as an insertion
+  (`InsertionTracker`):
+  - a card is known by its *volume UUID from DiskArbitration*
+    (`kDADiskDescriptionVolumeUUIDKey`), matched to the card by mount point
+    the way every refresh matches devices — not by anything the CLI says;
+  - the notification goes out only once that card's dry run has given a
+    state, and once per insertion;
+  - the UUID is forgotten when DiskArbitration stops reporting the disk, so
+    unmounting and mounting again is not an insertion, and taking the card
+    out and putting it back is;
+  - **a card already in the reader at the first successful refresh after
+    launch** (at login, after an install) **is not an insertion**: that
+    refresh seeds the known UUIDs and announces nothing.
+- **An import finished**, with its figures, or **failed**, with its reason:
+  for exit 3 the summary's failures and unreadable folders (the count and the
+  first reason), for exit 2 fujimm's stderr. A Stop the user pressed is not a
+  failure and sends nothing.
+
+Authorization is asked the first time a notification would be sent, never at
+launch; a refusal sends nothing more. A click opens the panel; "Back up"
+starts the panel's own import through `BarStore`, under the panel's own
+conditions. Without an app bundle (swift run, `--probe`, the test runner)
+`UNUserNotificationCenter.current()` would kill the process, so there the
+notifier is one that sends nothing.
+
 ## Decisions
 
 **1. The app drives the fujimm binary. No library split.**

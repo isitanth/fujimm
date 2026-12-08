@@ -262,3 +262,115 @@ struct LoginItemRow: Hashable, Sendable {
         self.showsApprovalButton = showsApprovalButton
     }
 }
+
+// MARK: - Notifications
+
+/// One notification, as words and an optional action. Built from a BarEvent
+/// by a pure function, so which event says what is tested without the
+/// notification center (NoticeTests).
+struct Notice: Hashable, Sendable {
+    /// A later notice with the same id replaces this one in Notification
+    /// Center: one per card for insertions, one for the last import.
+    var id: String
+    var title: String
+    var body: String
+    /// The card a "Back up" action applies to, by volume UUID. Nil when the
+    /// notice offers no action.
+    var backUpVolumeUUID: String?
+
+    static let backUpCategory = "card-inserted"
+    static let backUpAction = "back-up"
+    static let backUpActionTitle = "Back up"
+    static let volumeUUIDKey = "volumeUUID"
+
+    /// Nil when the event is not worth a notification: a Stop the user
+    /// pressed is not a failure.
+    init?(_ event: BarEvent) {
+        switch event {
+        case .cardInserted(let name, let uuid, let state):
+            self.init(
+                id: "inserted-\(uuid)",
+                title: "Fujifilm card inserted",
+                body: "\(name) · " + Self.insertedDetail(state),
+                // The same rule as the panel's button: a notification never
+                // offers what the panel would not.
+                backUpVolumeUUID: state.canImport ? uuid : nil
+            )
+
+        case .importEnded(let card, let day, let outcome):
+            let what = day.map { "\(card), \(Fmt.shortDay($0))" } ?? card
+            switch outcome {
+            case .stopped:
+                return nil
+            case .finished(let summary):
+                self.init(id: "import", title: "Import finished", body: "\(what) · " + Self.figures(summary))
+            case .incomplete(let summary):
+                self.init(id: "import", title: "Import incomplete", body: "\(what) · " + Self.problems(summary))
+            case .failed(let message):
+                self.init(id: "import", title: "Import failed", body: "\(what) · " + Self.firstLine(message))
+            }
+        }
+    }
+
+    init(id: String, title: String, body: String, backUpVolumeUUID: String? = nil) {
+        self.id = id
+        self.title = title
+        self.body = body
+        self.backUpVolumeUUID = backUpVolumeUUID
+    }
+
+    private static func insertedDetail(_ state: BackupState) -> String {
+        switch state {
+        case .notBackedUp(let files, let bytes):
+            "Not backed up · \(Fmt.files(files)) · \(Fmt.bytes(bytes))"
+        case .partial(let done, let total, let remaining):
+            "Partly backed up · \(done) of \(total) files saved · \(Fmt.bytes(remaining)) to copy"
+        case .backedUp(let files):
+            "Backed up · all \(Fmt.files(files)) are in the backup folder"
+        case .empty:
+            "No photos or videos on this card"
+        case .failed(let message):
+            "Could not be checked: " + firstLine(message)
+        case .unknown, .checking, .importing:
+            state.title
+        }
+    }
+
+    /// "Copied 8 files · 3.5 GB · 37s", or that nothing was new.
+    private static func figures(_ summary: RunSummary) -> String {
+        let copied = (summary.copied ?? 0) + (summary.renamed ?? 0)
+        guard copied > 0 else { return "Nothing new to copy" }
+        var parts = ["Copied \(Fmt.files(copied))"]
+        if let bytes = summary.bytes { parts.append(Fmt.bytes(bytes)) }
+        if let seconds = summary.seconds { parts.append(Fmt.duration(seconds.rounded())) }
+        return parts.joined(separator: " · ")
+    }
+
+    /// Exit 3: how many files failed and folders could not be read, and the
+    /// first reason, so the notification says what to look at.
+    private static func problems(_ summary: RunSummary) -> String {
+        let failures = summary.failures ?? []
+        let unreadable = summary.unreadable ?? []
+        var counts: [String] = []
+        if !failures.isEmpty {
+            counts.append("\(Fmt.files(failures.count)) could not be copied")
+        }
+        if !unreadable.isEmpty {
+            counts.append(unreadable.count == 1
+                ? "1 folder could not be read"
+                : "\(unreadable.count) folders could not be read")
+        }
+        guard let first = failures.first ?? unreadable.first else {
+            return "Some files could not be copied"
+        }
+        let name = URL(fileURLWithPath: first.path).lastPathComponent
+        return counts.joined(separator: ", ") + ". First: \(name), \(firstLine(first.reason))"
+    }
+
+    /// fujimm's stderr can run to several lines; the first is the reason.
+    static func firstLine(_ text: String) -> String {
+        text.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { !$0.isEmpty } ?? text
+    }
+}

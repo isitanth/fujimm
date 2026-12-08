@@ -82,7 +82,6 @@ struct FujimmBarApp: App {
             NSApplication.shared.setActivationPolicy(.accessory)
         }
         let store = BarStore.makeDefault()
-        store.start()
         let menuBar = MenuBarPanel(
             cornerRadius: GlassMenuTheme.fujimmMenuBar.cardCornerRadius,
             appearance: NSAppearance(named: .darkAqua),
@@ -90,6 +89,17 @@ struct FujimmBarApp: App {
         ) {
             FujimmPanel(store: store, theme: .fujimmMenuBar)
         }
+        // Here, before launch finishes, as Apple wants the notification
+        // center's delegate set; and here, because this is where both the
+        // store and the panel are. Without an app bundle there is no center
+        // to touch (swift run, --probe): the notifier is a NullNotifier.
+        let notifier = Notifiers.makeForCurrentProcess()
+        if let user = notifier as? UserNotifier {
+            user.onOpen = { [weak menuBar] in menuBar?.open() }
+            user.onBackUp = { [weak store] uuid in store?.backUp(volumeUUID: uuid) }
+        }
+        store.notifier = notifier
+        store.start()
         _store = State(initialValue: store)
         _menuBar = State(initialValue: menuBar)
         Self.followSymbol(of: store, in: menuBar)

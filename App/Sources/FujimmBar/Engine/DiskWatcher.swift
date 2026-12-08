@@ -88,6 +88,11 @@ final class DiskWatcher {
         disks[name]?.volumeUUID
     }
 
+    /// Every volume UUID attached right now, mounted or not.
+    var attachedVolumeUUIDs: Set<String> {
+        Set(disks.values.compactMap(\.volumeUUID))
+    }
+
     // MARK: Callbacks
 
     enum Event: String {

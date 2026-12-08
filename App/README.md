@@ -64,11 +64,14 @@ Sources/FujimmBar/
 │   ├── CLIEngine.swift      runs fujimm, decodes its JSON
 │   ├── DiskutilService.swift mount, unmount, eject, list removable volumes
 │   ├── DiskWatcher.swift    DiskArbitration callbacks: when to refresh, volume UUIDs
+│   ├── Notifier.swift       UserNotifications behind a bundle check, the delegate
 │   ├── LoginItem.swift      open at login (SMAppService.mainApp), where the app runs from
 │   ├── Log.swift            os.Logger categories, one subsystem
 │   ├── ProcessRunner.swift  Process with concurrent pipes, SIGINT on cancel
 │   └── MockWorld.swift      demo cards and disks
-├── Store/BarStore.swift     state, refresh triggers, actions
+├── Store/
+│   ├── BarStore.swift       state, refresh triggers, actions
+│   └── Events.swift         what is worth a notification: insertions, how an import ended
 └── Views/
     ├── FujimmPanel.swift    the panel: header, card platters, other volumes, commands
     ├── CardPlatter.swift    one card: capacity, state, progress, swipeable days
