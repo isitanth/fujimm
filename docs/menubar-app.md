@@ -60,7 +60,7 @@ such a volume pairs with no device and `--probe` prints `disk=?` for it.
 ## Architecture
 
 ```
-FujimmBar.app  (SwiftUI MenuBarExtra, window style, no Dock icon)
+FujimmBar.app  (SwiftUI app, status item + glass panel via MenuBarPanel, no Dock icon)
 │
 ├── GlassMenuKit      panel components: design only, no fujimm knowledge
 ├── BarStore          state, refresh triggers, actions        (@Observable, main actor)
@@ -286,10 +286,26 @@ What was harmonised, and why:
 - **Colour means state, everywhere.** Green backed up, yellow partly,
   orange not yet, cyan in progress, the same in the chip, the days and the
   menu bar. Salmon is reserved for section headers.
-- **Dark glass.** The card is Liquid Glass tinted black at 42 %
-  (`GlassMenuTheme.glassTint`) and the panel forces the dark appearance, so
-  white text stays readable over any wallpaper, light or dark mode. Buttons
-  are interactive glass on macOS 26 and later.
+- **Clear glass, like the Weather panel.** The panel is plain Liquid Glass,
+  untinted, in the dark appearance whatever the system's, so the desktop
+  shows through blurred and white text stays readable over any wallpaper.
+  Buttons are interactive glass on macOS 26 and later. (Until 7 December
+  2026 the card was tinted black at 42 %; that tint, stacked on the menu bar
+  window's own glass, is what made the panel read as grey and opaque.)
+- **One surface, 18 pt corners, not a `MenuBarExtra`.** A `MenuBarExtra`
+  window paints a glass of its own, in corners macOS fixes at about 7 pt on
+  27.2.1 (measured off a capture of the open panel), and no public API
+  changes either: `containerBackground(_:for: .window)` and
+  `presentationCornerRadius` are both ignored there, and the one known
+  workaround swizzles a private AppKit method. `MenuBarPanel` (GlassMenuKit)
+  opens a borderless, transparent panel from its own status item instead, so
+  the content's `glassEffect` is the only surface. Its 18 pt corners follow
+  Apple's concentricity rule: the 12 pt platter sits 6 pt inside them. The
+  same shape is set as the container shape, so the card's
+  `ConcentricRectangle` resolves to it. The window has no window-server
+  shadow (that one is shaped from the rectangle and outlines it); the glass
+  casts its own into a transparent margin around it. Previews and snapshots
+  keep the 16 pt floating card on simulated glass.
 - **Safety is visible.** Eject is dimmed on the card and on the backup disk
   while an import runs; ejecting a card that is not fully backed up still
   asks first.
@@ -300,8 +316,11 @@ How it was checked: `--snapshot` renders every state on simulated glass
 (the wallpaper blurred and tinted in plain SwiftUI, since `ImageRenderer`
 cannot draw real glass); `--window-snapshot` renders through a real AppKit
 window, which is where the scroll-view pager is exercised (with glass off:
-glass layers defeat `cacheDisplay`). Not checked: the real Liquid Glass on
-screen and the swipe gesture by hand. Run `swift run FujimmBar` to see both.
+glass layers defeat `cacheDisplay`). The real Liquid Glass panel is checked
+on screen with `GLASSMENU_OPEN_PANEL=1 swift run FujimmBar`, which opens it
+at launch so `screencapture -l <window>` can capture it (put a window of
+your own behind it to judge the transparency without capturing anything
+else). Not checked that way: the swipe gesture and the dismissal by hand.
 
 ## Phases
 

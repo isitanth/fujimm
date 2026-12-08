@@ -36,9 +36,14 @@ How to proceed:
 4. Keep content as data: a store or view model produces strings, PanelIcon
    values and StripItem arrays; views only arrange components. Put all
    wording and per-state glyphs in one Presentation file.
-5. Host it in MenuBarExtra(..., content:, label:) with
-   .menuBarExtraStyle(.window). Use GlassPanel(background: .glassCard);
-   switch to .system if the window's own background looks doubled.
+5. Host it in a MenuBarPanel(cornerRadius:appearance:onOpen:content:), kept
+   alive for the app's lifetime, with setSymbol(_:accessibilityDescription:)
+   for the menu bar glyph. Use GlassPanel(background: .glassCard) with
+   cardInset 0: the card's glass is then the whole panel. Keep at least one
+   scene besides Settings (an uninserted MenuBarExtra does), or SwiftUI
+   opens Settings at launch. Not MenuBarExtra(...).menuBarExtraStyle(.window):
+   that window draws a glass of its own with ~7 pt corners no public API
+   changes, so a glass card inside it is two surfaces.
 6. Add a --snapshot <dir> launch flag that renders each state with
    PanelSnapshot on a SnapshotBackdrop using background .flat(...) (glass
    does not render in ImageRenderer), and #Preview blocks for each state.

@@ -23,6 +23,7 @@ swift run FujimmBar --live       # real fujimm + diskutil
 swift run FujimmBar --probe --live            # headless: what the engine sees
 swift run FujimmBar --snapshot .build/shots   # every state on simulated glass, plus final.png
 swift run FujimmBar --window-snapshot .build/shots  # same, through a real AppKit window
+GLASSMENU_OPEN_PANEL=1 swift run FujimmBar    # real panel opened at launch, for screencapture -l
 swift run GlassMenuDemo          # Weather replica: the kit's fidelity check
 ```
 

@@ -13,6 +13,7 @@ swift run FujimmBar --live                 # the real fujimm binary and diskutil
 swift run FujimmBar --probe --live         # headless: print what the engine sees
 swift run FujimmBar --snapshot /tmp/shots  # every state on simulated glass, plus final.png
 swift run FujimmBar --window-snapshot /tmp/shots   # the same, through a real AppKit window
+GLASSMENU_OPEN_PANEL=1 swift run FujimmBar # opens the real panel at launch, for screencapture -l
 swift run GlassMenuDemo                    # the Weather replica
 open Package.swift                         # Xcode, with #Preview canvases
 ```
@@ -30,6 +31,7 @@ repository root still builds fujimm alone, with no SwiftUI.
 | City rows | `ListRow` | title, `PanelIcon`, value, `action`, `accessory`, `.contextMenu` |
 | "Other Places ˅" | `DisclosureSection` | title, rows inside |
 | "Open Weather" | `FooterRow` | title, optional icon, `KeyboardShortcut` |
+| The panel window itself | `MenuBarPanel` | menu bar glyph, `cornerRadius`, appearance, `onOpen`, any view |
 | Glass card | `GlassPanel` | `.glassCard` (tinted by `GlassMenuTheme.glassTint`), `.material`, `.system`, `.flat(Color)`, `.simulatedGlass` |
 | Grouping surface | `.panelPlatter()` | wraps any rows |
 | Hairlines, free content | `PanelDivider`, `PanelSection` | |
@@ -55,7 +57,7 @@ To use the kit in another project, see
 
 ```
 Sources/FujimmBar/
-├── FujimmBarApp.swift       entry: MenuBarExtra, Settings, --snapshot, --probe
+├── FujimmBarApp.swift       entry: MenuBarPanel, Settings, --snapshot, --probe
 ├── Model/Models.swift       CardInfo, RunSummary, BackupState, DayBucket…
 ├── Engine/
 │   ├── FujimmEngine.swift   protocols: FujimmEngine, DiskControlling
