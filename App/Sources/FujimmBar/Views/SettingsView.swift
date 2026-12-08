@@ -28,11 +28,7 @@ struct SettingsView: View {
             }
 
             Section("Startup") {
-                Toggle("Open at login", isOn: .constant(false))
-                    .disabled(true)
-                Text("Phase 2: needs the bundled .app (SMAppService.mainApp).")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                LoginItemSection()
             }
         }
         .formStyle(.grouped)
@@ -51,5 +47,56 @@ struct SettingsView: View {
             store.destination = url
             store.savePreferences()
         }
+    }
+}
+
+/// "Open at login", wired to SMAppService.mainApp. The toggle shows the
+/// system's state, read again each time Settings appears and each time the
+/// app comes forward (the user may have just changed it in System Settings),
+/// never a stored Bool.
+private struct LoginItemSection: View {
+    @State private var status: LoginItemStatus?
+    @State private var error: String?
+
+    private var row: LoginItemRow {
+        LoginItemRow(status: status, placement: .current, error: error)
+    }
+
+    var body: some View {
+        let row = self.row
+        Toggle("Open at login", isOn: Binding(
+            get: { row.isOn },
+            set: { setEnabled($0) }
+        ))
+        .disabled(!row.isEnabled)
+        .onAppear(perform: read)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            read()
+        }
+        if let note = row.note {
+            Text(note)
+                .font(.caption)
+                .foregroundStyle(row.noteIsError ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+        if row.showsApprovalButton {
+            Button(LoginItemRow.approvalButtonTitle) { LoginItem.openSystemSettings() }
+        }
+    }
+
+    private func read() {
+        status = LoginItem.currentStatus()
+    }
+
+    private func setEnabled(_ enabled: Bool) {
+        do {
+            try LoginItem.setEnabled(enabled)
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
+        // Back to the real state, whatever happened.
+        read()
     }
 }

@@ -209,3 +209,56 @@ extension Gradient {
         Color(red: 0.70, green: 0.78, blue: 0.95),
     ])
 }
+
+// MARK: - Settings: open at login
+
+/// What the "Open at login" row in Settings shows. A value, so every status
+/// and placement can be checked without the system (LoginItemTests).
+struct LoginItemRow: Hashable, Sendable {
+    var isOn: Bool
+    /// Whether the toggle can be switched.
+    var isEnabled: Bool
+    /// One line under the toggle, when there is something to say.
+    var note: String?
+    var noteIsError: Bool
+    /// "Open Login Items…", for a registration the user still has to allow.
+    var showsApprovalButton: Bool
+
+    static let approvalButtonTitle = "Open Login Items…"
+
+    /// - Parameters:
+    ///   - status: the system's answer, nil when it was not asked (this copy
+    ///     cannot register).
+    ///   - placement: where this copy of the app runs from.
+    ///   - error: what the last register() or unregister() threw, if it did.
+    init(status: LoginItemStatus?, placement: AppPlacement, error: String? = nil) {
+        guard placement == .applications else {
+            // Nothing to switch: registering from App/build or a swift run
+            // would leave a login item that breaks when the bundle moves.
+            self.init(
+                isOn: status == .enabled, isEnabled: false,
+                note: "Open at login needs FujimmBar in the Applications folder.",
+                noteIsError: false, showsApprovalButton: false
+            )
+            return
+        }
+        let approval = status == .requiresApproval
+        self.init(
+            isOn: status == .enabled,
+            isEnabled: status != nil,
+            note: error ?? (approval
+                ? "Allow FujimmBar in System Settings > General > Login Items."
+                : nil),
+            noteIsError: error != nil,
+            showsApprovalButton: approval
+        )
+    }
+
+    init(isOn: Bool, isEnabled: Bool, note: String?, noteIsError: Bool, showsApprovalButton: Bool) {
+        self.isOn = isOn
+        self.isEnabled = isEnabled
+        self.note = note
+        self.noteIsError = noteIsError
+        self.showsApprovalButton = showsApprovalButton
+    }
+}
