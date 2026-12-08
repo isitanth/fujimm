@@ -98,7 +98,11 @@ The file is a reminder with teeth, not a sandbox.
   development; run it first.
 - `docs/claude-code/menubar-kickoff.md`: the phase 1 (CLI) brief; its phase 2
   brief is superseded.
-- `docs/claude-code/phase-2-ship.md`: phase 2, one build, ad-hoc signed and
-  shipped. The current brief.
+- `docs/claude-code/phase-2-ship.md`: finish phase 2 (login item,
+  DiskArbitration, notifications, the live test with a card). The current
+  brief.
+- `docs/claude-code/github-release.md`: after phase 2, release 1.2.0 on
+  GitHub, the CLI tarball and the app as a DMG, built by a tag-triggered
+  workflow; `scripts/fresh.sh`.
 - `docs/claude-code/glassmenukit-integration.md`: reuse the panel kit in
   another project.
