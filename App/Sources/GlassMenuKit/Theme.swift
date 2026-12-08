@@ -9,6 +9,9 @@ import SwiftUI
 public struct GlassMenuTheme: Sendable {
     /// Width of the inner card.
     public var panelWidth: CGFloat = 300
+    /// The card's corner radius where it has no window to be concentric with:
+    /// before macOS 26, and in previews and snapshots. In a real window on
+    /// macOS 26 and later the card takes the window's own corners instead.
     public var cardCornerRadius: CGFloat = 16
     /// Gap between the menu bar window edge and the inner card.
     public var cardInset: CGFloat = 6

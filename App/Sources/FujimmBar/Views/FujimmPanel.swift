@@ -48,29 +48,35 @@ struct FujimmPanel: View {
             PanelFooter(store: store)
         }
         .glassMenuTheme(theme)
-        // Dark glass on any wallpaper, light or dark mode: white text stays
-        // readable and the panel reads as one material.
+        // Dark glass on any wallpaper, light or dark mode, as the Weather
+        // panel is: white text stays readable. This reaches the panel's own
+        // views, snapshots included; the window's appearance is set by
+        // MenuBarPanel, which the glass itself follows.
         .environment(\.colorScheme, .dark)
-        .onAppear { store.panelDidAppear() }
+        // No onAppear refresh: the panel's view stays alive between openings,
+        // so MenuBarPanel calls store.panelDidAppear() each time it opens.
     }
 }
 
 extension GlassMenuTheme {
-    /// The fujimm look: standard metrics, glass tinted dark.
+    /// The fujimm look: standard metrics on plain system glass, untinted,
+    /// so the panel is as clear as the Weather panel and lets the desktop
+    /// show through, blurred.
     static let fujimm: GlassMenuTheme = {
         var theme = GlassMenuTheme.standard
-        theme.glassTint = Color.black.opacity(0.42)
+        theme.glassTint = nil
         return theme
     }()
 
-    /// The same look, with the card filling its window instead of floating
-    /// inside it. For the real `MenuBarExtra` only: that window draws glass of
-    /// its own, so an inset card leaves a lighter frame around the panel. The
+    /// The same look, with the card as the whole panel. For the real menu bar
+    /// panel only, where the card's glass is the window: no inset, and 18 pt
+    /// corners, concentric with the 12 pt platter 6 pt inside them. The
     /// floating inset is still right for the snapshots and previews, which
     /// compose the panel onto a wallpaper themselves.
     static let fujimmMenuBar: GlassMenuTheme = {
         var theme = GlassMenuTheme.fujimm
         theme.cardInset = 0
+        theme.cardCornerRadius = 18
         return theme
     }()
 }

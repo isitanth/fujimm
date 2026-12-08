@@ -67,6 +67,11 @@ enum Probe {
 
 struct FujimmBarApp: App {
     @State private var store: BarStore
+    /// The menu bar item and its panel. Not a `MenuBarExtra`: that window
+    /// draws a glass of its own in corners macOS fixes at about 7 pt, which
+    /// no public API changes. `MenuBarPanel` (GlassMenuKit) makes the panel's
+    /// own Liquid Glass the only surface, at 18 pt, like the Weather panel.
+    @State private var menuBar: MenuBarPanel
 
     init() {
         // No Dock icon, no main menu: a menu bar app. The bundle's Info.plist
@@ -78,29 +83,40 @@ struct FujimmBarApp: App {
         }
         let store = BarStore.makeDefault()
         store.start()
+        let menuBar = MenuBarPanel(
+            cornerRadius: GlassMenuTheme.fujimmMenuBar.cardCornerRadius,
+            appearance: NSAppearance(named: .darkAqua),
+            onOpen: { store.panelDidAppear() }
+        ) {
+            FujimmPanel(store: store, theme: .fujimmMenuBar)
+        }
         _store = State(initialValue: store)
+        _menuBar = State(initialValue: menuBar)
+        Self.followSymbol(of: store, in: menuBar)
     }
 
     var body: some Scene {
-        MenuBarExtra {
-            // cardInset 0 here, 6 everywhere else. The kit insets its card
-            // from the window edge, which assumes the window behind it shows
-            // nothing; a Tahoe menu bar window draws its own glass, so that
-            // gap was a lighter frame all the way around the panel. Filling
-            // the window leaves one visible surface.
-            //
-            // containerBackground(.clear, for: .window) is the API that ought
-            // to do this properly, and it does not reach the window
-            // MenuBarExtra makes — tried on 27.2.1, no effect at all.
-            FujimmPanel(store: store, theme: .fujimmMenuBar)
-                .clearsPanelWindowBackground()
-        } label: {
-            Image(systemName: store.menuBarSymbol)
+        // Never inserted, so it shows nothing: it is here so Settings is not
+        // the app's only scene, which SwiftUI opens at launch. The menu bar
+        // item is MenuBarPanel's. `defaultLaunchBehavior(.suppressed)` on
+        // Settings says this directly but needs macOS 15, and a scene builder
+        // has no `if #available … else` to fall back with.
+        MenuBarExtra("fujimm", systemImage: "sdcard", isInserted: .constant(false)) {
+            EmptyView()
         }
-        .menuBarExtraStyle(.window)
 
         Settings {
             SettingsView(store: store)
+        }
+    }
+
+    /// Keeps the menu bar glyph on the store's state. Observation reports one
+    /// change and then stops, so each change re-arms it.
+    private static func followSymbol(of store: BarStore, in menuBar: MenuBarPanel) {
+        withObservationTracking {
+            menuBar.setSymbol(store.menuBarSymbol, accessibilityDescription: "fujimm")
+        } onChange: {
+            Task { @MainActor in followSymbol(of: store, in: menuBar) }
         }
     }
 }
