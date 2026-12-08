@@ -4,10 +4,11 @@ import Observation
 
 /// The panel's single source of state.
 ///
-/// Refreshes on every mount, unmount and rename the system reports, when the
-/// panel opens, and (live mode) every 20 s to catch media that appeared
-/// without being mounted. Each card gets a dry-run report, which is how the
-/// panel knows whether it is backed up, partly, or not at all.
+/// Refreshes on every mount, unmount and rename NSWorkspace reports, on every
+/// disk DiskArbitration reports appearing, changing or going away (live mode:
+/// that is what sees media that is not mounted), when the panel opens, and
+/// after each of its actions. Each card gets a dry-run report, which is how
+/// the panel knows whether it is backed up, partly, or not at all.
 @Observable
 @MainActor
 final class BarStore {
@@ -30,7 +31,8 @@ final class BarStore {
     @ObservationIgnored private let disks: any DiskControlling
     @ObservationIgnored private let isPreview: Bool
     @ObservationIgnored private var importTask: Task<Void, Never>?
-    @ObservationIgnored private var pollTask: Task<Void, Never>?
+    /// Live mode only: demo data has no disks to watch.
+    @ObservationIgnored private var diskWatcher: DiskWatcher?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var isRefreshing = false
     @ObservationIgnored private var refreshQueued = false
@@ -120,30 +122,49 @@ final class BarStore {
             NSWorkspace.didRenameVolumeNotification,
         ]
         for name in names {
-            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                let path = (note.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL)?.path ?? "-"
+                Log.refresh.notice("NSWorkspace \(note.name.rawValue, privacy: .public) \(path, privacy: .public)")
                 guard let self else { return }
-                Task { @MainActor in await self.refresh() }
+                Task { @MainActor in await self.refresh(.workspace) }
             })
         }
-        Task { await refresh() }
+        // Registering replays every disk already attached, so in live mode
+        // the watcher's first burst is the launch refresh. Without a session
+        // (DASessionCreate failed, which it should not), refresh once anyway:
+        // NSWorkspace still reports mounts, only unmounted media goes unseen.
         if isLive {
-            pollTask = Task { [weak self] in
-                while !Task.isCancelled {
-                    try? await Task.sleep(for: .seconds(20))
-                    await self?.refresh()
-                }
+            let watcher = DiskWatcher { [weak self] in
+                guard let self else { return }
+                Task { await self.refresh(.diskWatcher) }
             }
+            diskWatcher = watcher
+            if watcher.start() { return }
         }
+        Task { await refresh(.launch) }
     }
 
     func panelDidAppear() {
         guard !isPreview else { return }
-        Task { await refresh() }
+        Task { await refresh(.panel) }
     }
 
     // MARK: Refresh
 
-    func refresh() async {
+    /// What asked for a refresh, for the log: proving that DiskArbitration
+    /// sees what NSWorkspace cannot means reading which one fired.
+    enum Trigger: String, Sendable {
+        case diskWatcher = "DiskWatcher"
+        case workspace = "NSWorkspace"
+        case panel = "panel opened"
+        case action = "panel action"
+        case importEnded = "import ended"
+        case settings = "settings"
+        case launch = "launch"
+    }
+
+    func refresh(_ trigger: Trigger) async {
+        Log.refresh.notice("refresh: \(trigger.rawValue, privacy: .public)\(self.isRefreshing ? " (queued)" : "", privacy: .public)")
         if isRefreshing {
             refreshQueued = true
             return
@@ -162,8 +183,15 @@ final class BarStore {
         do {
             async let devicesResult = disks.removableVolumes()
             async let cardsResult = engine.listCards()
-            let devices = try await devicesResult
+            var devices = try await devicesResult
             let infos = try await cardsResult
+            // The volume UUID is DiskArbitration's, not the CLI's: it is what
+            // tells a re-inserted card from one that never left.
+            if let watcher = diskWatcher {
+                for i in devices.indices {
+                    devices[i].volumeUUID = watcher.volumeUUID(forBSDName: devices[i].identifier)
+                }
+            }
 
             let previous = Dictionary(uniqueKeysWithValues: cards.map { ($0.id, $0) })
             cards = infos.map { info in
@@ -254,7 +282,7 @@ final class BarStore {
             }
             importTask = nil
             setState(.checking, for: id)
-            await refresh()
+            await refresh(.importEnded)
         }
     }
 
@@ -337,7 +365,7 @@ final class BarStore {
         defaults.set(verify, forKey: Keys.verify)
         defaults.set(ejectAfterImport, forKey: Keys.ejectAfterImport)
         destinationInfo = DestinationInfo(for: destination)
-        Task { await refresh() }
+        Task { await refresh(.settings) }
     }
 
     private enum Keys {
@@ -361,7 +389,7 @@ final class BarStore {
             } catch {
                 lastError = error.localizedDescription
             }
-            await refresh()
+            await refresh(.action)
         }
     }
 }

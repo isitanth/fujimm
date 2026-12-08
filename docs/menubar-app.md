@@ -69,13 +69,30 @@ FujimmBar.app  (SwiftUI app, status item + glass panel via MenuBarPanel, no Dock
 │                               fujimm --dry-run --json --source <card> --dest <dir>
 │                               fujimm --json [--verify] [--eject] [--progress ndjson]
 │
-└── DiskutilService ─ Process ─▶ diskutil list | info | mount | unmount | eject
-                                 (phase 2: DiskArbitration callbacks)
+├── DiskutilService ─ Process ─▶ diskutil list | info | mount | unmount | eject
+│
+└── DiskWatcher ─── DASession ─▶ disk appeared | disappeared | description changed
+                                 (main queue, coalesced 300 ms into one refresh)
 ```
 
-Refresh triggers: NSWorkspace mount / unmount / rename notifications, the
-panel opening, and a 20 s poll in live mode (unmounted media raises no
-NSWorkspace notification; phase 2 replaces the poll with DiskArbitration).
+Refresh triggers, each logged with its source (`log show --predicate
+'subsystem == "com.isitanth.FujimmBar"'`, category `refresh`):
+
+- **DiskWatcher** (live mode): DiskArbitration reports a disk appearing,
+  changing or going away, mounted or not. A burst — the replay of every
+  attached disk when the callbacks are registered, or the whole disk,
+  partition and mount of one insertion — is coalesced, 300 ms after the last
+  callback, into one refresh; the launch replay *is* the launch refresh. Only
+  disks the panel could list count (removable, ejectable or external, with a
+  BSD name); the internal SSD's volumes are logged and ignored. This replaced
+  the 20 s poll: an unmounted card pulled out of the reader raises no
+  NSWorkspace notification, and is now gone from the panel within the 300 ms.
+- **NSWorkspace**: mount, unmount and rename notifications, kept alongside.
+  A mount raises both, and the refresh queue runs the second as one more pass.
+- **The panel**: opening it, the refresh button, and every panel action
+  (mount, unmount, eject, the end of an import).
+- Demo mode has no watcher: it refreshes once at launch and on the triggers
+  above.
 
 ## Decisions
 

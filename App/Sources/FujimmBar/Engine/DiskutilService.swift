@@ -6,8 +6,9 @@ import Foundation
 /// Why not only NSWorkspace: its notifications and `mountedVolumeURLs` see
 /// mounted volumes only. A card the user unmounted is still in the reader and
 /// should be offered a "Mount" button, which means asking the disk layer.
-/// Phase 2 replaces the polling of this service with DiskArbitration
-/// callbacks (`DARegisterDiskAppearedCallback` and friends).
+/// When to ask is DiskWatcher's call: its DiskArbitration callbacks report a
+/// disk appearing, changing or going away, mounted or not, which is what the
+/// 20 s poll of this service used to approximate.
 struct DiskutilService: DiskControlling {
     private let diskutil = URL(fileURLWithPath: "/usr/sbin/diskutil")
 

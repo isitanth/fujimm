@@ -35,6 +35,9 @@ struct RemovableDevice: Identifiable, Hashable, Sendable {
     var busProtocol: String?
     /// Known for mounted volumes only.
     var freeSpace: Int64? = nil
+    /// From DiskArbitration's description, filled in by BarStore in live
+    /// mode; nil in demo mode and for volumes without one.
+    var volumeUUID: String? = nil
 
     var id: String { identifier }
     var isMounted: Bool { mountPoint != nil }

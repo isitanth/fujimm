@@ -63,6 +63,7 @@ Sources/FujimmBar/
 │   ├── FujimmEngine.swift   protocols: FujimmEngine, DiskControlling
 │   ├── CLIEngine.swift      runs fujimm, decodes its JSON
 │   ├── DiskutilService.swift mount, unmount, eject, list removable volumes
+│   ├── DiskWatcher.swift    DiskArbitration callbacks: when to refresh, volume UUIDs
 │   ├── LoginItem.swift      open at login (SMAppService.mainApp), where the app runs from
 │   ├── Log.swift            os.Logger categories, one subsystem
 │   ├── ProcessRunner.swift  Process with concurrent pipes, SIGINT on cancel

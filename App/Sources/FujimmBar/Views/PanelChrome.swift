@@ -21,7 +21,7 @@ struct PanelHeader: View {
             }
             Spacer()
             RowActionButton(.symbol("arrow.clockwise"), help: "Check again") {
-                Task { await store.refresh() }
+                Task { await store.refresh(.action) }
             }
         }
         .padding(.horizontal, theme.horizontalPadding)

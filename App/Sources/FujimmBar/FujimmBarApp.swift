@@ -39,7 +39,7 @@ enum Probe {
         let store = BarStore.makeDefault()
         print("engine   \(store.engineDescription)")
         print("dest     \(store.destination.path)")
-        await store.refresh()
+        await store.refresh(.launch)
         if let error = store.lastError {
             print("error    \(error)")
             return 1
