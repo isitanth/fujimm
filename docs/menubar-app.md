@@ -16,13 +16,53 @@ The CLI stays the product. The app makes it usable without a terminal:
 - **Stay in step with the terminal**: every action is a fujimm invocation, so
   anything the panel does can be done (and scripted) with the CLI.
 
-## Status: 4 December 2026
+## Status: 11 December 2026
 
 | | |
 |---|---|
-| CLI | **1.2.0** on `feature/cli-progress`: `byDay` and `--progress ndjson`, 58 tests. Not tagged; 1.1.1 is still the released version. |
-| CI | Green on `main` again. `CHANGELOG.md` was restored by `phase-1-hygiene`, now merged: it is what `HelpTests.testVersionMatchesTheChangelog` reads, and deleting it in `1b5f79c` (19 September) is what had kept `main` red for eleven weeks. |
-| App | Phase 0 done on `feature/menubar-app`: design kit, demo data, live engine for list and status, snapshot renderer, final panel design. `FujimmBarTests` (40 tests) pins the app's half of the CLI contract. The import *progress* path decodes that contract; the contract itself is now checked against a card (below), the panel driving it is not. |
+| CLI | **1.2.0** on `feature/menubar-bundle` (PR #5, not in `main`): `byDay` and `--progress ndjson`, 59 tests. Not tagged; 1.1.1 is still the released version. |
+| App | Phase 2 done up to its ship line except the gaps listed below: the bundle, install and DMG, the login item, DiskArbitration in place of the poll, notifications. The live test through the panel ran on 11 December. Item 7 (automatic import, French) was dropped. `FujimmBarTests`: 87 tests. |
+| CI | Both jobs, the CLI and the app, run on every push of `feature/menubar-bundle`. |
+
+### Checked through the panel, 11 December 2026
+
+macOS 27.2.1, the installed `/Applications/FujimmBar.app` (an ad-hoc build of
+this branch), a 125 GB Fujifilm card named Untitled (exFAT) in the built-in SD
+slot, holding 18 stills (RAF, 1.9 GB) from one shooting day, and an empty
+`~/Documents/Fujifilm` as the destination. Everything in this table was seen
+in the app's own log (`subsystem == "com.isitanth.FujimmBar"`) or in captures
+of its panel window:
+
+| | |
+|---|---|
+| Login item | First read: `notFound` (a build the system had not seen). Toggle on: `register` ok, then `enabled`, and FujimmBar listed once in System Settings > General > Login Items. After a rebuild and a reinstall to the same path: still `enabled`, still listed once, with no stale entry and no duplicate. Toggle off: `unregister` ok, then `notRegistered`, and the entry gone at once. |
+| Insertion | DiskWatcher's `appeared disk4s1` came about 100 ms before NSWorkspace's mount notification. The first refresh was NSWorkspace's; DiskWatcher's ran as the queued pass. |
+| Notifications | Authorization was asked at the first notification, not at launch, and granted. "Fujifilm card inserted · Untitled · Not backed up · 18 files · 1,9 GB", with Back up. A click on it opened the panel, which stayed open, so `MenuBarPanel` needed no change. After the import: "Import finished · Untitled, 11 déc. · Copied 18 files · 1,9 GB · 7s". A relaunch with the card already in the reader announced nothing, as the insertion rule says. |
+| Import and progress bar | The single-day backup from the day strip's context menu, which on a one-day card copies the same files as the whole card: the bar moved, 5 % at 2/18 (248 MB/s), 73 % at 13/18 (251 MB/s), then "Backed up · 100 %" and the day ticked. 18 files, 1.9 GB, in 7 s. A `.part` existed while each file copied; none was left. This is the first time `--progress ndjson` drove a real bar. |
+| Eject alert | The panel's Eject on the card, not backed up: the app's alert ("Untitled holds files that are not backed up.", Back Up First / Eject Anyway / Cancel). Cancel left the card mounted. |
+| Launch refresh | Found by this test: launched with no removable disk attached, the app logged the DiskArbitration replay (internal volumes only, all ignored) and then no refresh at all. Fixed in `7d75958`: the replay always ends in one refresh. Seen after the fix with the card attached; the no-disk case after the fix was not relaunched. |
+
+Not checked through the panel, because nothing in the app's log or captures
+shows them having run:
+
+- **Stop mid-import, then resume.** The whole card copied in 7 s and Stop was
+  not reached. The CLI side (exit 130, the partial file removed, a re-run
+  resumes) was checked on 7 December.
+- **The CLI's eject gate through the panel**, either branch. "Eject after a
+  clean import" was never saved as on. The gate itself was checked through
+  the binary on 7 December.
+- **An unmounted card pulled out of the reader**, the case only DiskArbitration
+  sees, was not done with the card. It was done with a disk image on 8
+  December: unmounted, then detached, it raised only DiskWatcher callbacks and
+  a DiskWatcher refresh, and no NSWorkspace event.
+- **Mount and unmount from the panel**, and its Eject on a fully backed-up card
+  (which ejects at once, without the alert).
+- **The day strip's swipe and chevrons.** The card held one day, so there was
+  nothing to page, and the demo data was not exercised either.
+- **"Back up" from the insertion notification**, and the "Import incomplete" and
+  "Import failed" notifications, which are covered by `NotificationTests` only.
+- **The removable-volume prompt.** It is not in the TCC log for this build, and
+  whether it appeared is not known. Decision 7's note is unchanged.
 
 ### Checked with a real card, 7 December 2026
 
@@ -37,17 +77,20 @@ reach now works:
 | Import with progress | 3.47 GB in 37.4 s, ≈93 MB/s, 283 progress lines — one about every 130 ms. `rate` and `eta` are usable figures from the second line on (91 MB/s, 38 s). |
 | Interruption | SIGINT mid-copy: exit 130, the partial file gone, the summary still the last line, `status: "interrupted"`. Re-running copied that file in full. |
 | Eject gate | Refused after the interrupted run ("the run was interrupted") with the card still mounted; ejected after a clean one. Both branches, on the real device. |
-| Unmount / mount | Round-trips through `diskutil <id>`. Unmounted, the card leaves `--list` entirely and the panel sees a device with no mount point — which is the state it offers "Mount" from, and why the 20 s poll exists: an unmounted volume raises no NSWorkspace notification. |
+| Unmount / mount | Round-trips through `diskutil <id>`. Unmounted, the card leaves `--list` entirely and the panel sees a device with no mount point — which is the state it offers "Mount" from, and why the 20 s poll existed: an unmounted volume raises no NSWorkspace notification. Phase 2 replaced the poll with DiskArbitration. |
 | The read-only promise | A manifest of all 125 entries on the card — path, size, mtime — is identical before and after an interrupted import, a full one, two skip-only runs and a `--verify` pass. |
 | Deep check | `--verify` re-read the card and found all 8 copies hash-identical, in 38 s. |
 
-Two gaps left, both honest:
+Two gaps were left that day. The 11 December run above closed the second and
+only touched the first:
 
 - **The card held no stills**, so the live run exercised the video mtime path
-  and not EXIF `DateTimeOriginal`. That one is covered by the test suite only.
-- **The import was driven through the binary, not through the panel.** The
-  app's own import action — `CLIEngine.importCard` streaming into the progress
-  bar — has still not run against a card.
+  and not EXIF `DateTimeOriginal`. The 11 December card held stills (RAF), but
+  their EXIF date and their mtime fall on the same day, so it does not tell
+  the two paths apart. EXIF dating is still covered by the test suite only.
+- **The import was driven through the binary, not through the panel.** On 11
+  December the panel's own import (`CLIEngine.importCard` streaming into the
+  progress bar) ran against a card.
 
 Before a card is to hand, a stand-in gets the dry-run status path but nothing
 else: make a Fujifilm-shaped tree into a disk image and attach it **without**
@@ -75,7 +118,7 @@ FujimmBar.app  (SwiftUI app, status item + glass panel via MenuBarPanel, no Dock
                                  (main queue, coalesced 300 ms into one refresh)
 ```
 
-Refresh triggers, each logged with its source (`log show --predicate
+Refresh triggers, each logged with its source (`/usr/bin/log show --predicate
 'subsystem == "com.isitanth.FujimmBar"'`, category `refresh`):
 
 - **DiskWatcher** (live mode): DiskArbitration reports a disk appearing,
@@ -379,35 +422,47 @@ tagged — cutting the release is the author's.
 
 **Phase 2: a real app, and shipped.** One build, not four: decision 7 dropped
 notarization, which was the only part that needed anything the author does not
-already have. The brief is `docs/claude-code/phase-2-ship.md`. In order, with
+already have. The brief was `docs/claude-code/phase-2-ship.md`. In order, with
 the ship line marked:
 
-1. `scripts/bundle-app.sh` — assemble `FujimmBar.app` (Info.plist with
-   `LSUIElement`, bundle id, version read from `Options.version`), embed the
-   `fujimm` binary in `Contents/MacOS`, ad-hoc sign inner binary first then
-   the bundle, verify. Drop the `setActivationPolicy(.accessory)` call once
-   `LSUIElement` is set.
-2. Install and distribute: a DMG, an `/Applications` install step, and the
-   `xattr -dr com.apple.quarantine` instruction in the README.
-3. Login item with `SMAppService.mainApp`; the Settings toggle wired to it.
-   Requires the app to live in `/Applications` — registering from the build
-   directory breaks when it moves.
-4. DiskArbitration session replacing the 20 s poll (disk appeared,
-   disappeared, description changed), keeping the NSWorkspace observers.
-5. Notifications: card inserted (with its state and a Back up action), import
-   finished or failed.
-6. **Live test through the panel itself** — the import action, its progress
-   bar, stopping mid-import and resuming, and the day strip's right-click
-   "back up this day". The CLI side of all of it is checked with a card (see
-   "Status"); the app driving it has never run against one, and it is the only
-   part of the chain with no real-hardware coverage at all. *Ship line: this
-   is the last thing that must be done before a build goes out.*
-7. Optional, droppable without blocking the ship: opt-in automatic import on
-   insertion (off by default, never ejects on its own), and a String Catalog
-   in English and French.
+1. **Done.** `scripts/bundle-app.sh` assembles `FujimmBar.app` (Info.plist
+   with `LSUIElement`, bundle id, version read from `Options.version`), embeds
+   the `fujimm` binary in `Contents/MacOS`, ad-hoc signs the inner binary first
+   and then the bundle, and verifies. `LSUIElement` keeps the bundle out of the
+   Dock; `setActivationPolicy(.accessory)` stays, but runs only outside a
+   bundle, for `swift run`, where there is no Info.plist.
+2. **Done.** Install and distribute: a DMG, an `/Applications` install step,
+   and the `xattr -dr com.apple.quarantine` instruction in the README.
+3. **Done, checked 11 December.** Login item with `SMAppService.mainApp`; the
+   Settings toggle shows the system's status, read each time, and is disabled
+   outside `/Applications`, since registering from the build directory breaks
+   when it moves. `notFound`, `enabled` and `notRegistered` seen for real.
+4. **Done.** `DiskWatcher`: a DiskArbitration session replacing the 20 s poll
+   (disk appeared, disappeared, description changed), coalesced into one
+   refresh, the NSWorkspace observers kept. Checked with the card on
+   insertion, and with a disk image on the case only it sees.
+5. **Done.** Notifications: card inserted (with its state and a Back up
+   action), import finished or failed; the insertion rule is under
+   "Architecture". Insertion and "Import finished" seen for real.
+6. **Partly done, 11 December.** *Ship line: this is the last thing that must
+   be done before a build goes out.* Seen through the panel with a card: the
+   import with a moving progress bar, the day strip's right-click "back up
+   this day" (on a one-day card, the same run as the whole card), and the
+   panel's eject alert. Not seen: stopping mid-import and resuming, both
+   branches of the CLI's eject gate through an import, the unmounted card
+   pulled out, mount and unmount from the panel, and paging the day strip. The
+   list, and what covers each gap meanwhile, is in "Status". Whether these
+   gaps hold the release back is the author's call.
+7. **Dropped.** Optional and droppable without blocking the ship: opt-in
+   automatic import on insertion, and a String Catalog in English and French.
+   Neither was started. The session's time went to the ship line, and both
+   can land in a later release without touching anything shipped: automatic
+   import is one more Settings toggle on top of the insertion notification,
+   and the catalog means moving the strings already gathered in
+   `Presentation.swift`. 1.2.0 ships in English, with no automatic import.
 
-Still missing and nobody's code: an app icon. `bundle-app.sh` should pick up
-`App/Resources/AppIcon.icns` when it exists and ship the generic icon when it
+Still missing and nobody's code: an app icon. `bundle-app.sh` already picks up
+`App/Resources/AppIcon.icns` when it exists and ships the generic icon when it
 does not, so adding one later is a drop-in.
 
 The CI job building `App/` on a `macos-26` runner is already in
@@ -429,9 +484,11 @@ The CI job building `App/` on a `macos-26` runner is already in
    overrides for development.
 3. **Automatic import is opt-in**, off by default. On insertion the app
    notifies with the card's state and a "Back up" action. When the setting
-   is on, it imports but never ejects on its own.
+   is on, it imports but never ejects on its own. *The notification shipped
+   in phase 2; the setting did not (phase 2, item 7, dropped).*
 4. **Interface in English and French**, English being the source language
-   like the CLI; the app follows the Mac's language.
+   like the CLI; the app follows the Mac's language. *Not in 1.2.0, which is
+   English only (phase 2, item 7, dropped).*
 5. **Name:** FujimmBar, as a working name.
 6. **`byDay` carries no `copied` or `failed`** (1.2.0). The panel asks "is
    this day safe?", and it asks that of a dry run; every key added to a

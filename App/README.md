@@ -14,6 +14,7 @@ swift run FujimmBar --probe --live         # headless: print what the engine see
 swift run FujimmBar --snapshot /tmp/shots  # every state on simulated glass, plus final.png
 swift run FujimmBar --window-snapshot /tmp/shots   # the same, through a real AppKit window
 GLASSMENU_OPEN_PANEL=1 swift run FujimmBar # opens the real panel at launch, for screencapture -l
+../scripts/bundle-app.sh --install         # the real app, in /Applications (login item, notifications)
 swift run GlassMenuDemo                    # the Weather replica
 open Package.swift                         # Xcode, with #Preview canvases
 ```
@@ -76,6 +77,25 @@ Sources/FujimmBar/
     ├── FujimmPanel.swift    the panel: header, card platters, other volumes, commands
     ├── CardPlatter.swift    one card: capacity, state, progress, swipeable days
     ├── PanelChrome.swift    header, volume rows, footer, menus, eject confirmation
-    ├── Presentation.swift   wording and glyphs for every state
-    └── SettingsView.swift
+    ├── Presentation.swift   wording and glyphs for every state, notifications, the login switch
+    └── SettingsView.swift   backup options, open at login
 ```
+
+What only the installed bundle does: the login item (from `/Applications`
+only) and notifications. Under `swift run` there is no bundle, so the login
+switch is disabled and the notifier sends nothing; `UNUserNotificationCenter`
+would kill a process with no bundle. Live mode, bundled or `--live`, follows
+disks through DiskArbitration; demo data has no watcher.
+
+Every DiskArbitration callback, every refresh with what triggered it, the
+login item and the notifications are logged at `.notice`:
+
+```bash
+/usr/bin/log show --last 5m --style compact --predicate 'subsystem == "com.isitanth.FujimmBar"'
+```
+
+`Tests/FujimmBarTests` holds the pure logic only: decoding the CLI's JSON,
+the panel's states, the login switch for every SMAppService status, the
+DiskArbitration description and the debouncer, the insertion rule, and which
+event produces which notification. No window, no card, no subprocess, and
+never the notification center.

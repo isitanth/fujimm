@@ -1,9 +1,9 @@
 import os
 
 /// The app's unified-log categories, all under one subsystem so a single
-/// predicate reads them:
+/// predicate reads them (the full path, because zsh has a `log` builtin):
 ///
-///     log show --last 2m --style compact \
+///     /usr/bin/log show --last 2m --style compact \
 ///       --predicate 'subsystem == "com.isitanth.FujimmBar"'
 ///
 /// Events worth reading after the fact are logged at `.notice`: `.debug` and

@@ -202,6 +202,26 @@ scripts/bundle-app.sh --dmg        # also produce a DMG to hand out
 The bundle embeds its own `fujimm`, so the app and the CLI it drives are always
 the same version, whatever is on your `PATH`.
 
+It follows the card reader through DiskArbitration, so a card shows up, or
+goes away, as soon as it is inserted, mounted, unmounted or pulled out.
+
+**Open at login** (Settings) makes the app its own login item. It needs the
+app in `/Applications`: anywhere else the switch is disabled and says so,
+because a login item registered from a build folder breaks as soon as that
+folder moves. The switch shows what macOS reports each time Settings opens,
+so turning it off in System Settings > General > Login Items shows here too.
+What was seen on 11 December 2026: the entry appears once, it survives a
+rebuild and a reinstall to the same place without a duplicate or a stale
+entry left behind, and turning the switch off removes it at once.
+
+**Notifications.** The app tells you when a Fujifilm card is inserted, with
+whether it is backed up and a **Back up** button when there is something to
+copy, and when an import finishes or fails, with its figures or its reason. A
+card that is already in the reader when the app starts (at login, say) is not
+announced. macOS asks for permission the first time a notification is due,
+not at launch; refuse, and the app sends nothing and does not ask again.
+Clicking a notification opens the panel.
+
 **It is signed ad hoc and not notarized.** There is no paid Apple Developer
 account behind it. Building and installing it yourself, as above, works
 without ceremony: a local copy carries no quarantine flag. But a copy you

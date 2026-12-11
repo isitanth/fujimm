@@ -1,8 +1,8 @@
 # fujimm: notes for Claude Code
 
 fujimm sorts a Fujifilm card into per-day Photos/Videos folders, copy-only.
-Swift, macOS 13+, zero dependencies. A menu bar app (FujimmBar) is being
-built on top of it in `App/`.
+Swift, macOS 13+, zero dependencies. A menu bar app (FujimmBar) is built
+on top of it in `App/`.
 
 Read before changing anything: `README.md` (behaviour, exit codes),
 `docs/menubar-app.md` (app plan, decisions, CLI contract, current status).
@@ -19,13 +19,24 @@ swift test                       # drives the built binary as a subprocess
 cd App
 swift build
 swift run FujimmBar              # menu bar app on demo data
-swift run FujimmBar --live       # real fujimm + diskutil
+swift run FujimmBar --live       # real fujimm + diskutil + DiskArbitration
 swift run FujimmBar --probe --live            # headless: what the engine sees
+# --live finds ~/.local/bin/fujimm before the build. While that copy is older
+# (1.1.1: no byDay, no --progress), point it at the build:
+FUJIMM_PATH="$PWD/../.build/release/fujimm" swift run FujimmBar --live
 swift run FujimmBar --snapshot .build/shots   # every state on simulated glass, plus final.png
 swift run FujimmBar --window-snapshot .build/shots  # same, through a real AppKit window
 GLASSMENU_OPEN_PANEL=1 swift run FujimmBar    # real panel opened at launch, for screencapture -l
 swift run GlassMenuDemo          # Weather replica: the kit's fidelity check
+
+../scripts/bundle-app.sh --install            # the .app, ad-hoc signed, into /Applications
+# the app's log; the full path because zsh has a `log` builtin
+/usr/bin/log show --last 5m --style compact --predicate 'subsystem == "com.isitanth.FujimmBar"'
 ```
+
+The login item and notifications exist only in the installed bundle: under
+`swift run` there is no bundle, the login switch is disabled and the notifier
+sends nothing (`UNUserNotificationCenter` would kill a process with no bundle).
 
 After any UI change in `App/`, render the snapshots and look at them.
 
@@ -57,9 +68,14 @@ After any UI change in `App/`, render the snapshots and look at them.
 - App: `App/` (own `Package.swift`, Swift 6, macOS 14+).
   - `GlassMenuKit`: reusable panel components. Design only, no fujimm types.
     Icons are data (`PanelIcon`), sizes and fonts live in `GlassMenuTheme`.
-  - `FujimmBar`: `BarStore` (state, actions), `CLIEngine` (runs fujimm),
-    `DiskutilService` (mount, unmount, eject), `MockWorld` (demo data),
-    `Views/Presentation.swift` (all wording and glyphs per state),
+  - `FujimmBar`: `BarStore` (state, refresh triggers, actions), `CLIEngine`
+    (runs fujimm), `DiskutilService` (mount, unmount, eject), `MockWorld`
+    (demo data), `DiskWatcher` (DiskArbitration callbacks: when to refresh,
+    volume UUIDs), `Notifier` (UserNotifications behind a bundle check),
+    `LoginItem` (`SMAppService.mainApp`), `Log` (os.Logger categories under
+    one subsystem), `Store/Events.swift` (the insertion rule and how an
+    import ended, as values), `Views/Presentation.swift` (all wording and
+    glyphs per state, notifications and the login switch included),
     `Views/FujimmPanel.swift`, `CardPlatter.swift`, `PanelChrome.swift`
     (the final design; its rules are in docs/menubar-app.md, "Final design").
   - The app never re-implements import policy: it calls the binary and shows
@@ -106,10 +122,11 @@ The file is a reminder with teeth, not a sandbox.
 - `docs/claude-code/menubar-kickoff.md`: the phase 1 (CLI) brief; its phase 2
   brief is superseded.
 - `docs/claude-code/phase-2-ship.md`: finish phase 2 (login item,
-  DiskArbitration, notifications, the live test with a card). The current
-  brief.
+  DiskArbitration, notifications, the live test with a card). Done on 11
+  December 2026; what the live test did not reach is listed in
+  docs/menubar-app.md, "Status".
 - `docs/claude-code/github-release.md`: after phase 2, release 1.2.0 on
   GitHub, the CLI tarball and the app as a DMG, built by a tag-triggered
-  workflow; `scripts/fresh.sh`.
+  workflow; `scripts/fresh.sh`. The current brief.
 - `docs/claude-code/glassmenukit-integration.md`: reuse the panel kit in
   another project.
