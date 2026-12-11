@@ -124,9 +124,9 @@ The file is a reminder with teeth, not a sandbox.
   brief is superseded.
 - `docs/claude-code/phase-2-ship.md`: finish phase 2 (login item,
   DiskArbitration, notifications, the live test with a card). Done on 11
-  December 2026 except the gaps of its live test (item 6 is "Partly done"
-  in docs/menubar-app.md, "Phases", and the gaps are listed in "Status").
-  Whether they hold the release back is the author's call.
+  December 2026. Its live test left gaps (listed in docs/menubar-app.md,
+  "Status"), which the author accepted for 1.2.0 the same day: item 6 in
+  "Phases" reads "Done with accepted gaps".
 - `docs/claude-code/github-release.md`: after phase 2, release 1.2.0 on
   GitHub, the CLI tarball and the app as a DMG, built by a tag-triggered
   workflow; `scripts/fresh.sh`. The current brief.

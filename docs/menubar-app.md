@@ -21,7 +21,7 @@ The CLI stays the product. The app makes it usable without a terminal:
 | | |
 |---|---|
 | CLI | **1.2.0** on `feature/menubar-bundle` (PR #5, not in `main`): `byDay` and `--progress ndjson`, 59 tests. Not tagged; 1.1.1 is still the released version. |
-| App | Phase 2 done up to its ship line except the gaps listed below: the bundle, install and DMG, the login item, DiskArbitration in place of the poll, notifications. The live test through the panel ran on 11 December. Item 7 (automatic import, French) was dropped. `FujimmBarTests`: 98 tests. |
+| App | Phase 2 done: the bundle, install and DMG, the login item, DiskArbitration in place of the poll, notifications. The live test through the panel ran on 11 December and left the gaps listed below, which the author accepted for 1.2.0 the same day. Item 7 (automatic import, French) was dropped. `FujimmBarTests`: 98 tests. |
 | CI | Both jobs, the CLI and the app, run on every push of `feature/menubar-bundle`. |
 
 ### Checked through the panel, 11 December 2026
@@ -43,7 +43,9 @@ of its panel window:
 | Launch refresh | Found by this test: launched with no removable disk attached, the app logged the DiskArbitration replay (internal volumes only, all ignored) and then no refresh at all. Fixed in `7d75958`: the replay always ends in one refresh. Seen after the fix with the card attached; the no-disk case after the fix was not relaunched. |
 
 Not checked through the panel, because nothing in the app's log or captures
-shows them having run:
+shows them having run. On 11 December 2026 the author accepted these gaps for
+the 1.2.0 release: 1.2.0 ships with them unverified through the panel, covered
+only as each entry says.
 
 - **Stop mid-import, then resume.** The whole card copied in 7 s and Stop was
   not reached. The CLI side (exit 130, the partial file removed, a re-run
@@ -464,15 +466,17 @@ the ship line marked:
 5. **Done.** Notifications: card inserted (with its state and a Back up
    action), import finished or failed; the insertion rule is under
    "Architecture". Insertion and "Import finished" seen for real.
-6. **Partly done, 11 December.** *Ship line: this is the last thing that must
-   be done before a build goes out.* Seen through the panel with a card: the
-   import with a moving progress bar, the day strip's right-click "back up
-   this day" (on a one-day card, the same run as the whole card), and the
-   panel's eject alert. Not seen: stopping mid-import and resuming, both
+6. **Done with accepted gaps, 11 December.** *Ship line: this is the last
+   thing that must be done before a build goes out.* Seen through the panel
+   with a card: the import with a moving progress bar, the day strip's
+   right-click "back up this day" (on a one-day card, the same run as the
+   whole card), and the panel's eject alert. Not seen: stopping mid-import and resuming, both
    branches of the CLI's eject gate through an import, the unmounted card
    pulled out, mount and unmount from the panel, and paging the day strip. The
-   list, and what covers each gap meanwhile, is in "Status". Whether these
-   gaps hold the release back is the author's call.
+   list, and what covers each gap meanwhile, is in "Status". The author
+   accepted these gaps for the 1.2.0 release on 11 December 2026, so they do
+   not hold it back; they stay unverified through the panel until a later
+   live test.
 7. **Dropped.** Optional and droppable without blocking the ship: opt-in
    automatic import on insertion, and a String Catalog in English and French.
    Neither was started. The session's time went to the ship line, and both
