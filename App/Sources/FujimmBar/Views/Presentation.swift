@@ -119,7 +119,7 @@ extension CardItem {
         case .notBackedUp(let files, let bytes):
             "None of \(Fmt.files(files)) saved yet · \(Fmt.bytes(bytes))"
         case .backedUp(let files):
-            "All \(Fmt.files(files)) are in the backup folder"
+            files == 1 ? "The file is in the backup folder" : "All \(Fmt.files(files)) are in the backup folder"
         case .checking:
             "Comparing the card with the backup folder…"
         case .empty:
@@ -247,7 +247,7 @@ struct LoginItemRow: Hashable, Sendable {
             isOn: status == .enabled,
             isEnabled: status != nil,
             note: error ?? (approval
-                ? "Allow FujimmBar in System Settings > General > Login Items."
+                ? "Allow FujimmBar in System Settings, under Login Items."
                 : nil),
             noteIsError: error != nil,
             showsApprovalButton: approval
@@ -267,7 +267,7 @@ struct LoginItemRow: Hashable, Sendable {
 
 /// One notification, as words and an optional action. Built from a BarEvent
 /// by a pure function, so which event says what is tested without the
-/// notification center (NoticeTests).
+/// notification center (NotificationTests).
 struct Notice: Hashable, Sendable {
     /// A later notice with the same id replaces this one in Notification
     /// Center: one per card for insertions, one for the last import.
@@ -307,7 +307,7 @@ struct Notice: Hashable, Sendable {
             case .incomplete(let summary):
                 self.init(id: "import", title: "Import incomplete", body: "\(what) · " + Self.problems(summary))
             case .failed(let message):
-                self.init(id: "import", title: "Import failed", body: "\(what) · " + Self.firstLine(message))
+                self.init(id: "import", title: "Import failed", body: "\(what) · " + Self.reason(message))
             }
         }
     }
@@ -326,11 +326,13 @@ struct Notice: Hashable, Sendable {
         case .partial(let done, let total, let remaining):
             "Partly backed up · \(done) of \(total) files saved · \(Fmt.bytes(remaining)) to copy"
         case .backedUp(let files):
-            "Backed up · all \(Fmt.files(files)) are in the backup folder"
+            files == 1
+                ? "Backed up · the file is in the backup folder"
+                : "Backed up · all \(Fmt.files(files)) are in the backup folder"
         case .empty:
             "No photos or videos on this card"
         case .failed(let message):
-            "Could not be checked: " + firstLine(message)
+            "Could not be checked: " + reason(message)
         case .unknown, .checking, .importing:
             state.title
         }
@@ -364,13 +366,31 @@ struct Notice: Hashable, Sendable {
             return "Some files could not be copied"
         }
         let name = URL(fileURLWithPath: first.path).lastPathComponent
-        return counts.joined(separator: ", ") + ". First: \(name), \(firstLine(first.reason))"
+        return counts.joined(separator: ", ") + ". First: \(name), \(reason(first.reason))"
     }
 
-    /// fujimm's stderr can run to several lines; the first is the reason.
-    static func firstLine(_ text: String) -> String {
-        text.split(whereSeparator: \.isNewline)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .first { !$0.isEmpty } ?? text
+    /// fujimm's stderr as one line for a notification: the first line without
+    /// its "error:" prefix, and the indented detail under it when there is
+    /// one. "error: not enough space at /x." over "  need 22 GB, free 12 GB"
+    /// reads "Not enough space at /x. Need 22 GB, free 12 GB": the figures
+    /// are what says how much room to make.
+    static func reason(_ text: String) -> String {
+        let lines = text.split(whereSeparator: \.isNewline).map(String.init)
+        guard let i = lines.firstIndex(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) else {
+            return text
+        }
+        var head = lines[i].trimmingCharacters(in: .whitespaces)
+        if head.lowercased().hasPrefix("error:") {
+            head = String(head.dropFirst("error:".count)).trimmingCharacters(in: .whitespaces)
+        }
+        if i + 1 < lines.count, let lead = lines[i + 1].first, lead == " " || lead == "\t" {
+            let detail = lines[i + 1].trimmingCharacters(in: .whitespaces)
+            if !detail.isEmpty { head += " " + capitalizedFirst(detail) }
+        }
+        return capitalizedFirst(head)
+    }
+
+    private static func capitalizedFirst(_ s: String) -> String {
+        s.prefix(1).uppercased() + s.dropFirst()
     }
 }

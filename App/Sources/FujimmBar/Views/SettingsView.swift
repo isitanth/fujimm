@@ -57,6 +57,11 @@ struct SettingsView: View {
 private struct LoginItemSection: View {
     @State private var status: LoginItemStatus?
     @State private var error: String?
+    /// Bumped on every switch, so the switch is redrawn from the real state
+    /// even when neither the status nor the error changed (a second identical
+    /// failure, a register() that leaves .requiresApproval). Without it the
+    /// AppKit switch stays drawn where the click left it.
+    @State private var revision = 0
 
     private var row: LoginItemRow {
         LoginItemRow(status: status, placement: .current, error: error)
@@ -69,8 +74,14 @@ private struct LoginItemSection: View {
             set: { setEnabled($0) }
         ))
         .disabled(!row.isEnabled)
-        .onAppear(perform: read)
+        .id(revision)
+        // A fresh look drops the last error: the user may have fixed its
+        // cause in System Settings meanwhile, and the status read now is
+        // the answer. Not in read(), which setEnabled calls right after
+        // storing the error it means to show.
+        .onAppear { error = nil; read() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            error = nil
             read()
         }
         if let note = row.note {
@@ -98,5 +109,6 @@ private struct LoginItemSection: View {
         }
         // Back to the real state, whatever happened.
         read()
+        revision += 1
     }
 }

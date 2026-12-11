@@ -40,7 +40,8 @@ enum ImportOutcome: Hashable, Sendable {
             default: self = .finished(summary)
             }
         } else {
-            self = .failed("fujimm ended without a summary.")
+            // Wording from EngineError, with the app's other error messages.
+            self = .failed(EngineError.unreadableOutput("fujimm's summary").localizedDescription)
         }
     }
 }

@@ -185,14 +185,35 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual(notice.body, "Untitled · 2 folders could not be read. First: 101_FUJI, Permission denied")
     }
 
-    func testFailedImportGivesTheFirstLineOfStderr() throws {
+    /// fujimm's own exit-2 stderr (main.swift, free space check): the
+    /// "error:" prefix goes, the indented figures under it stay.
+    func testFailedImportGivesTheReasonAndItsDetail() throws {
         let notice = try XCTUnwrap(Notice(.importEnded(
             card: "Untitled", day: nil,
-            outcome: .failed("\nNot enough free space at the destination.\n  need 3.5 GB, have 1 GB\n")
+            outcome: .failed("error: not enough space at /Users/me/Fujifilm.\n  need 22 GiB, free 12 GiB\n")
         )))
 
         XCTAssertEqual(notice.title, "Import failed")
-        XCTAssertEqual(notice.body, "Untitled · Not enough free space at the destination.")
+        XCTAssertEqual(notice.body, "Untitled · Not enough space at /Users/me/Fujifilm. Need 22 GiB, free 12 GiB")
+    }
+
+    /// A line that is not indented is another message, not a detail.
+    func testOnlyAnIndentedLineIsKeptAsDetail() {
+        XCTAssertEqual(Notice.reason("\nfirst reason\nsecond message\n"), "First reason")
+        XCTAssertEqual(Notice.reason("error: destination is inside the card"), "Destination is inside the card")
+        XCTAssertEqual(Notice.reason(""), "")
+    }
+
+    func testABackedUpOneFileCardIsSingular() throws {
+        let notice = try XCTUnwrap(Notice(.cardInserted(name: "Untitled", volumeUUID: uuid, state: .backedUp(files: 1))))
+        XCTAssertEqual(notice.body, "Untitled · Backed up · the file is in the backup folder")
+        XCTAssertEqual(card(uuid: uuid, state: .backedUp(files: 1)).coverageSubtitle, "The file is in the backup folder")
+        XCTAssertEqual(card(uuid: uuid, state: .backedUp(files: 2)).coverageSubtitle, "All 2 files are in the backup folder")
+    }
+
+    func testAnEmptyCardSaysSo() throws {
+        let notice = try XCTUnwrap(Notice(.cardInserted(name: "Untitled", volumeUUID: uuid, state: .empty)))
+        XCTAssertEqual(notice.body, "Untitled · No photos or videos on this card")
     }
 
     func testAStoppedImportSendsNothing() {
