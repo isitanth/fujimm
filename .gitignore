@@ -16,3 +16,6 @@ App/build/
 BACKLOG.md
 NEXT-SESSION.md
 RELEASE-*.md
+
+# scripts/fresh.sh packages releases here
+/dist/

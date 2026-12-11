@@ -165,8 +165,26 @@ if [ "$DO_DMG" = 1 ]; then
     mkdir -p "$STAGE"
     cp -R "$BUNDLE" "$STAGE/FujimmBar.app"
     ln -s /Applications "$STAGE/Applications"
-    hdiutil create -quiet -srcfolder "$STAGE" -volname "FujimmBar $VERSION" \
-        -format UDZO "$BUILD/FujimmBar-$VERSION.dmg"
+    # hdiutil create fails now and then with "Resource busy" while XProtect
+    # or Spotlight is still reading the freshly copied bundle. Retry on any
+    # failure, with a clean slate each time, rather than match the message:
+    # hdiutil prints it in the system language ("Ressource occupée" here), so
+    # a text match would never fire. A real failure costs 14 s more.
+    DMG_OUT="$BUILD/FujimmBar-$VERSION.dmg"
+    for wait in 2 4 8 0; do
+        rm -f "$DMG_OUT"
+        if OUT="$(hdiutil create -srcfolder "$STAGE" -volname "FujimmBar $VERSION" \
+                -format UDZO "$DMG_OUT" 2>&1)"; then
+            break
+        fi
+        echo "$OUT" >&2
+        if [ "$wait" = 0 ]; then
+            echo "error: hdiutil create failed four times" >&2
+            exit 1
+        fi
+        echo "    hdiutil create failed; retrying in ${wait}s" >&2
+        sleep "$wait"
+    done
     rm -rf "$STAGE"
     echo "    $BUILD/FujimmBar-$VERSION.dmg"
 fi
