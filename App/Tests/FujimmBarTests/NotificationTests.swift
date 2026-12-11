@@ -74,9 +74,23 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual(ImportOutcome(summary: interrupted, error: nil, stopRequested: true), .stopped)
         XCTAssertEqual(ImportOutcome(summary: nil, error: nil, stopRequested: true), .stopped)
         XCTAssertEqual(ImportOutcome(summary: nil, error: CancellationError(), stopRequested: true), .stopped)
-        // Exit 130 without a Stop from the panel (Ctrl-C reached the process
-        // some other way): still an interruption, not a failure.
-        XCTAssertEqual(ImportOutcome(summary: interrupted, error: nil, stopRequested: false), .stopped)
+    }
+
+    /// Exit 130 that the panel did not ask for (a SIGINT or SIGTERM from
+    /// outside): files are left on the card, so it is not silent.
+    func testAnInterruptionWithoutStopIsSaid() throws {
+        XCTAssertEqual(ImportOutcome(summary: summary(status: "interrupted"), error: nil, stopRequested: false), .interrupted)
+        let notice = try XCTUnwrap(Notice(.importEnded(card: "Untitled", day: nil, outcome: .interrupted)))
+        XCTAssertEqual(notice.title, "Import interrupted")
+        XCTAssertTrue(notice.body.contains("Back up again"))
+    }
+
+    /// The summary wins over a Stop that came too late to interrupt anything.
+    func testARunThatFinishedBeforeALateStopFinished() {
+        let ok = summary(status: "ok", copied: 3)
+        XCTAssertEqual(ImportOutcome(summary: ok, error: nil, stopRequested: true), .finished(ok))
+        let partial = summary(status: "partial", failures: [PathReason(path: "/a", reason: "x")])
+        XCTAssertEqual(ImportOutcome(summary: partial, error: nil, stopRequested: true), .incomplete(partial))
     }
 
     func testNoSummaryAndNoErrorIsAFailure() {
@@ -290,6 +304,35 @@ final class NotificationTests: XCTestCase {
         _ = tracker.update(cards: [], attached: [uuid])
 
         XCTAssertTrue(tracker.update(cards: [card(uuid: uuid)], attached: [uuid]).isEmpty)
+    }
+
+    /// Pulled out during the refresh that would have announced it: its
+    /// UUID is no longer attached, so it is not announced as inserted.
+    func testACardGoneBeforeTheEndOfTheRefreshIsNotAnnounced() {
+        var tracker = InsertionTracker()
+        _ = tracker.update(cards: [], attached: [])
+
+        XCTAssertTrue(tracker.update(cards: [card(uuid: uuid, state: .failed("gone"))], attached: []).isEmpty)
+    }
+
+    /// Out and back in between two refreshes: DiskArbitration's
+    /// disappearance alone makes the next appearance an insertion.
+    func testForgetMakesTheNextAppearanceAnInsertion() {
+        var tracker = InsertionTracker()
+        _ = tracker.update(cards: [card(uuid: uuid)], attached: [uuid])
+
+        tracker.forget(uuid)
+        XCTAssertEqual(tracker.update(cards: [card(uuid: uuid)], attached: [uuid]).count, 1)
+    }
+
+    func testOnlyASettledStateIsAnnounced() {
+        for state: BackupState in [.checking, .unknown, .importing(.starting)] {
+            XCTAssertFalse(InsertionTracker.isSettled(state), "\(state)")
+        }
+        for state: BackupState in [.empty, .backedUp(files: 1), .notBackedUp(files: 1, bytes: 1),
+                                   .partial(done: 1, total: 2, remainingBytes: 1), .failed("x")] {
+            XCTAssertTrue(InsertionTracker.isSettled(state), "\(state)")
+        }
     }
 
     func testOnlyFujifilmCardsWithAVolumeUUIDCount() {

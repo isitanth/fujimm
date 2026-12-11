@@ -39,6 +39,13 @@ final class BarStore {
     @ObservationIgnored private var insertions = InsertionTracker()
     /// Set by Stop, so the end of that run is not reported as a failure.
     @ObservationIgnored private var stopRequested = false
+    /// Opens the panel; set by the app. For a notification's "Back up" that
+    /// cannot start: the panel shows why.
+    @ObservationIgnored var showPanel: () -> Void = {}
+    /// A notification's "Back up" that arrived before the first refresh had
+    /// listed any card: the click that launched the app.
+    @ObservationIgnored private var pendingBackUp: String?
+    @ObservationIgnored private var hasRefreshed = false
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var isRefreshing = false
     @ObservationIgnored private var refreshQueued = false
@@ -144,6 +151,7 @@ final class BarStore {
                 guard let self else { return }
                 Task { await self.refresh(.diskWatcher) }
             }
+            watcher.onVolumeGone = { [weak self] uuid in self?.insertions.forget(uuid) }
             diskWatcher = watcher
             if watcher.start() { return }
         }
@@ -217,7 +225,7 @@ final class BarStore {
             return
         }
 
-        defer { announceInsertions() }
+        defer { didRefresh() }
         let destination = self.destination
         let targets = cards.filter { !$0.state.isImporting }.map(\.info)
         // One after another, not in a task group. There are one or two cards
@@ -253,6 +261,16 @@ final class BarStore {
     /// card DiskArbitration has not reported before is an insertion
     /// (InsertionTracker says exactly when). Live mode only, since the
     /// volume UUIDs come from the watcher.
+    /// After a successful refresh, every card's dry run applied.
+    private func didRefresh() {
+        hasRefreshed = true
+        announceInsertions()
+        if let uuid = pendingBackUp {
+            pendingBackUp = nil
+            backUp(volumeUUID: uuid)
+        }
+    }
+
     private func announceInsertions() {
         guard let watcher = diskWatcher else { return }
         for card in insertions.update(cards: cards, attached: watcher.attachedVolumeUUIDs) {
@@ -314,7 +332,10 @@ final class BarStore {
             if let notice = Notice(.importEnded(card: name, day: day, outcome: outcome)) {
                 notifier.post(notice)
             }
-            await refresh(.importEnded)
+            // Not in this task: Stop cancelled it, and in a cancelled task
+            // the refresh's dry runs would fail (MockWorld's sleep throws at
+            // once; ProcessRunner only works by the order of its checks).
+            Task { await self.refresh(.importEnded) }
         }
     }
 
@@ -328,13 +349,24 @@ final class BarStore {
     /// button starts, under the same conditions, or nothing. The card is
     /// found by volume UUID, since it may have been renamed or remounted
     /// since the notification went out.
+    /// When it cannot start, the panel opens instead, so the click is not
+    /// silently lost: it shows the card backed up, gone, or already importing.
     func backUp(volumeUUID: String) {
         guard let card = cards.first(where: { $0.device?.volumeUUID == volumeUUID }) else {
+            if !hasRefreshed {
+                // The click launched the app: no card is listed yet. The end
+                // of the first refresh tries again (didRefresh).
+                Log.notifications.notice("back up: waiting for the first refresh, volume \(volumeUUID, privacy: .public)")
+                pendingBackUp = volumeUUID
+                return
+            }
             Log.notifications.notice("back up: no card with volume \(volumeUUID, privacy: .public) any more")
+            showPanel()
             return
         }
         guard card.state.canImport, !isImporting else {
             Log.notifications.notice("back up: \(card.info.name, privacy: .public) is \(card.state.title, privacy: .public), not started")
+            showPanel()
             return
         }
         startImport(card.id)

@@ -31,6 +31,10 @@ final class DiskWatcher {
     /// What DiskArbitration last said about each disk, by BSD name. The
     /// volume UUIDs come from here (`volumeUUID(forBSDName:)`).
     private var disks: [String: DiskSnapshot] = [:]
+    /// Called at once, not after the coalescing, with the volume UUID of a
+    /// disk that went away: a card pulled out and put back within one burst
+    /// is still two events.
+    var onVolumeGone: (String) -> Void = { _ in }
 
     /// - Parameters:
     ///   - quiet: how long after the last relevant callback to call `onChange`.
@@ -112,6 +116,9 @@ final class DiskWatcher {
             case .appeared, .changed: disks[name] = snapshot
             case .disappeared: disks[name] = nil
             }
+        }
+        if event == .disappeared, let uuid = snapshot.volumeUUID {
+            onVolumeGone(uuid)
         }
         let relevant = snapshot.isRelevant
         Log.disks.notice("""

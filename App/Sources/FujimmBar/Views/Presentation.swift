@@ -308,6 +308,11 @@ struct Notice: Hashable, Sendable {
                 self.init(id: "import", title: "Import incomplete", body: "\(what) · " + Self.problems(summary))
             case .failed(let message):
                 self.init(id: "import", title: "Import failed", body: "\(what) · " + Self.reason(message))
+            case .interrupted:
+                self.init(
+                    id: "import", title: "Import interrupted",
+                    body: "\(what) · Stopped before the end, not from the panel. Back up again to resume."
+                )
             }
         }
     }

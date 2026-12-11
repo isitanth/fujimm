@@ -27,21 +27,30 @@ enum ImportOutcome: Hashable, Sendable {
     case failed(String)
     /// The user pressed Stop (exit 130). Not a failure: nothing to say.
     case stopped
+    /// Exit 130 without a Stop from the panel: something else interrupted
+    /// fujimm (SIGINT or SIGTERM from outside). Files are left on the card,
+    /// so it is said, unlike a Stop.
+    case interrupted
 
     init(summary: RunSummary?, error: Error?, stopRequested: Bool) {
-        if stopRequested {
-            self = .stopped
-        } else if let error {
-            self = .failed(error.localizedDescription)
-        } else if let summary {
-            switch summary.status {
-            case "interrupted": self = .stopped
-            case "partial": self = .incomplete(summary)
-            default: self = .finished(summary)
+        // The summary first: a run that finished before a late Stop reached
+        // it finished, and its figures are worth the notification.
+        switch summary?.status {
+        case "partial"?:
+            self = .incomplete(summary!)
+        case "interrupted"?:
+            self = stopRequested ? .stopped : .interrupted
+        case .some:
+            self = .finished(summary!)
+        case nil:
+            if stopRequested {
+                self = .stopped
+            } else if let error {
+                self = .failed(error.localizedDescription)
+            } else {
+                // Wording from EngineError, with the app's other error messages.
+                self = .failed(EngineError.unreadableOutput("fujimm's summary").localizedDescription)
             }
-        } else {
-            // Wording from EngineError, with the app's other error messages.
-            self = .failed(EngineError.unreadableOutput("fujimm's summary").localizedDescription)
         }
     }
 }
@@ -51,8 +60,11 @@ enum ImportOutcome: Hashable, Sendable {
 ///
 /// - A card is known by its volume UUID, from DiskArbitration, not from the
 ///   CLI. Unmounting and mounting again is not an insertion: the disk never
-///   left, so its UUID stays known. A UUID is forgotten when DiskArbitration
-///   no longer reports it, so taking the card out and putting it back is.
+///   left, so its UUID stays known. A UUID is forgotten as soon as
+///   DiskArbitration reports the disk gone (`forget`), and at every refresh
+///   that no longer sees it, so taking the card out and putting it back is.
+/// - A card is announced only while DiskArbitration still reports it: one
+///   pulled out during the refresh that would have announced it is not.
 /// - A card that is already there at the first successful refresh after
 ///   launch (at login, after an install) is not an insertion. That refresh
 ///   seeds the known UUIDs and announces nothing.
@@ -80,12 +92,19 @@ struct InsertionTracker: Sendable {
         }
         var inserted: [CardItem] = []
         for card in candidates {
-            guard let uuid = card.device?.volumeUUID, !known.contains(uuid), Self.isSettled(card.state)
+            guard let uuid = card.device?.volumeUUID, attached.contains(uuid),
+                  !known.contains(uuid), Self.isSettled(card.state)
             else { continue }
             known.insert(uuid)
             inserted.append(card)
         }
         return inserted
+    }
+
+    /// DiskArbitration reported the disk gone: the next time it appears is
+    /// an insertion, however soon that is.
+    mutating func forget(_ volumeUUID: String) {
+        known.remove(volumeUUID)
     }
 
     /// The dry run has answered, one way or the other.

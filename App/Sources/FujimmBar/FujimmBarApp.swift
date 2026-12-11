@@ -99,6 +99,7 @@ struct FujimmBarApp: App {
             user.onBackUp = { [weak store] uuid in store?.backUp(volumeUUID: uuid) }
         }
         store.notifier = notifier
+        store.showPanel = { [weak menuBar] in menuBar?.open() }
         store.start()
         _store = State(initialValue: store)
         _menuBar = State(initialValue: menuBar)
