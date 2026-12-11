@@ -1,3 +1,4 @@
+import ServiceManagement
 import XCTest
 @testable import FujimmBar
 
@@ -91,6 +92,24 @@ final class LoginItemTests: XCTestCase {
                 XCTAssertTrue(row.note?.contains("Applications") ?? false, "\(String(describing: status)) \(placement)")
             }
         }
+    }
+
+    // MARK: From the system's status
+
+    /// SMAppService.Status values are plain values: building one asks the
+    /// system nothing.
+    func testEverySystemStatusMaps() {
+        XCTAssertEqual(LoginItemStatus(.enabled), .enabled)
+        XCTAssertEqual(LoginItemStatus(.notRegistered), .notRegistered)
+        XCTAssertEqual(LoginItemStatus(.notFound), .notFound)
+        XCTAssertEqual(LoginItemStatus(.requiresApproval), .requiresApproval)
+    }
+
+    /// A status a later macOS adds reads as off and switchable, never as on:
+    /// claiming the app opens at login when it may not is the worse mistake.
+    func testAnUnknownFutureStatusReadsAsNotFound() throws {
+        let future = try XCTUnwrap(SMAppService.Status(rawValue: 99))
+        XCTAssertEqual(LoginItemStatus(future), .notFound)
     }
 
     // MARK: Placement

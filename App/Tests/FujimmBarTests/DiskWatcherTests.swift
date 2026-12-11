@@ -44,6 +44,13 @@ final class DiskWatcherTests: XCTestCase {
         XCTAssertEqual(snapshot.deviceProtocol, "Secure Digital")
     }
 
+    /// Some descriptions carry the UUID as a string rather than a CFUUID.
+    func testReadsAVolumeUUIDGivenAsAString() {
+        let uuid = "6A3B1F7E-2C4D-4E5F-8A9B-0C1D2E3F4A5B"
+        let snapshot = DiskSnapshot(bsdName: "disk6s1", description: [kDADiskDescriptionVolumeUUIDKey as String: uuid])
+        XCTAssertEqual(snapshot.volumeUUID, uuid)
+    }
+
     /// An unmounted volume has no path; a whole disk has no volume UUID.
     func testMissingKeysStayNil() {
         let snapshot = DiskSnapshot(bsdName: "disk6", description: description(removable: true))
