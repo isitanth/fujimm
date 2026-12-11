@@ -1,5 +1,73 @@
 # Changelog
 
+## 1.2.0
+
+Two additions to `--json`, for programs that drive fujimm — the menu bar app
+being the first. Nothing changes for anyone who does not ask: `schemaVersion`
+stays `1`, every existing key keeps its name, type and meaning, the
+`nothing-to-import` shape is untouched, and without the new flag stdout is
+byte-for-byte what 1.1.1 printed.
+
+### `byDay` in the summary
+
+The summary named the shooting days it found; it now also says what each one
+holds and how much of it is already at the destination.
+
+```json
+"byDay":[{"day":"2026-08-04","photos":31,"videos":0,"other":0,
+          "bytes":2680000000,"planned":10,"skipped":21}]
+```
+
+`skipped` is that day's share of the top-level `skipped`. `planned` is
+everything of that day the run did not put at the destination: the top-level
+`planned` split by day in a dry run, `0` after a clean one, and what is still
+on the card after a run that failed or was interrupted — files it never
+reached included. So `planned == 0` always means "nothing of this day is
+left". Answering "is this day already backed up?" previously meant one run per
+day with `--since` and `--until`.
+
+### `--progress ndjson`
+
+Valid with `--json`, and a usage error (exit 2) without it. stdout becomes one
+JSON object per line, the summary last:
+
+```json
+{"event":"progress","index":60,"total":144,"file":"2026-08-05/Photos/DSCF6892.RAF","bytesDone":3420000000,"bytesTotal":12600000000,"rate":123700000,"eta":124}
+```
+
+A line as each file starts, and at most about every 100 ms while a large file
+copies. `rate` and `eta` are optional, and are left out of a dry run entirely —
+nothing is being copied there, so a rate taken from the bytes scanned would be
+wrong by orders of magnitude. `--progress` exists because the human progress
+bar is written to the terminal only, so a program calling fujimm saw nothing at
+all between the first byte and the summary.
+
+Ctrl-C is unchanged — partial file removed, summary printed, exit 130 — and is
+now covered by a test, which the progress stream is what made possible.
+
+### FujimmBar, the menu bar app
+
+New in this release, and the first program to use the two additions above. It
+shows what is on the card and which days are already backed up, imports with
+a progress bar, and ejects. It never re-implements import policy: it runs the
+`fujimm` it carries inside its bundle and shows the answer. It follows the
+card reader through DiskArbitration, notifies when a card is inserted and when
+an import ends, and can open at login. It is for Apple silicon, macOS 14 or
+later, and is signed ad hoc and not notarized: a downloaded copy needs
+`xattr -dr com.apple.quarantine /Applications/FujimmBar.app` once.
+
+Known limits in 1.2.0:
+
+- A card that holds files fujimm does not recognise, which it copies only
+  with `--other`, shows as "Backed up", and the panel's Eject skips its
+  not-backed-up alert. The CLI's own eject gate does count those files.
+- After **Stop**, the panel stops following the import as soon as it sends
+  the stop signal, not when `fujimm` has actually finished; the CLI itself
+  still removes the partial file and exits 130.
+- Stopping and resuming, mounting and unmounting, and paging the day strip
+  are covered by tests, and the CLI side of the first two by a real card, but
+  none of them has been clicked through the panel with a card yet.
+
 ## 1.1.1
 
 Minor change fixes.

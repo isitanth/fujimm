@@ -89,6 +89,98 @@ enum Harness {
         )
     }
 
+    /// Run the binary and send it SIGINT as soon as a line of stdout satisfies
+    /// `trigger`, then let it finish.
+    ///
+    /// Ctrl-C was previously untestable: a run over a fixture card ends in
+    /// milliseconds, so a signal sent after `run()` returns arrives after the
+    /// work is done and the exit code is 0. `--progress ndjson` makes "the copy
+    /// has actually started" observable, which is what this synchronises on.
+    static func runInterrupted(
+        _ arguments: [String],
+        onceLineMatches trigger: @escaping (String) -> Bool
+    ) throws -> RunResult {
+        let p = Process()
+        p.executableURL = try binaryURL()
+        p.arguments = arguments
+
+        let out = Pipe(), err = Pipe()
+        p.standardOutput = out
+        p.standardError = err
+        var env = ProcessInfo.processInfo.environment
+        env["NO_COLOR"] = "1"
+        p.environment = env
+
+        let lock = NSLock()
+        var collected = Data()
+        var pending = Data()
+        var signalled = false
+
+        out.fileHandleForReading.readabilityHandler = { handle in
+            let chunk = handle.availableData
+            guard !chunk.isEmpty else { return }
+            var fire = false
+            lock.lock()
+            collected.append(chunk)
+            pending.append(chunk)
+            while let newline = pending.firstIndex(of: 0x0A) {
+                let line = String(decoding: pending[pending.startIndex..<newline], as: UTF8.self)
+                pending.removeSubrange(pending.startIndex...newline)
+                if !signalled, trigger(line) {
+                    signalled = true
+                    fire = true
+                }
+            }
+            lock.unlock()
+            if fire { p.interrupt() }
+        }
+
+        // Drain from the termination handler, not after waitUntilExit: stop the
+        // readability handler first, so it cannot be mid-read, then take what it
+        // never reached. Two readers on one descriptor can otherwise split a
+        // line between them or append it out of order — the same reason
+        // ProcessRunner.swift in App/ does it here rather than afterwards.
+        let drained = DispatchSemaphore(value: 0)
+        p.terminationHandler = { finished in
+            if let pipe = finished.standardOutput as? Pipe {
+                pipe.fileHandleForReading.readabilityHandler = nil
+                let rest = pipe.fileHandleForReading.readDataToEndOfFile()
+                lock.lock()
+                collected.append(rest)
+                lock.unlock()
+            }
+            drained.signal()
+        }
+
+        do {
+            try p.run()
+        } catch {
+            // The readability handler captures `p` strongly, so leaving it armed
+            // here would leak the Process, the Pipe and these buffers for the
+            // lifetime of the test run.
+            out.fileHandleForReading.readabilityHandler = nil
+            p.terminationHandler = nil
+            throw error
+        }
+        p.waitUntilExit()
+        drained.wait()
+
+        let errData = err.fileHandleForReading.readDataToEndOfFile()
+
+        lock.lock()
+        let stdout = collected
+        let didSignal = signalled
+        lock.unlock()
+
+        XCTAssertTrue(didSignal, "no stdout line matched the trigger, so no SIGINT was sent")
+
+        return RunResult(
+            exitCode: p.terminationStatus,
+            stdout: String(decoding: stdout, as: UTF8.self),
+            stderr: String(decoding: errData, as: UTF8.self)
+        )
+    }
+
     enum HarnessError: Error, CustomStringConvertible {
         case binaryNotFound(String)
         var description: String {

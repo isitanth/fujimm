@@ -21,7 +21,7 @@ jobs:
     timeout-minutes: 15
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Toolchain
         run: |
@@ -46,6 +46,47 @@ jobs:
       # fixture cards. If a fixture leaks into the destination or the card tree
       # is modified, the assertions catch it — but a crashed binary can leave a
       # partial tree behind, so surface anything unexpected in the workspace.
+      - name: Working tree is clean
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "::error::the build or test run left files behind"
+            git status --porcelain
+            exit 1
+          fi
+
+  # App/ is a second package with its own toolchain floor, and until now it was
+  # built nowhere but on the author's Mac. macos-15 would not be enough: it
+  # ships Xcode 16.4 (Swift 6.1), so the real Liquid Glass branches behind
+  # `#if compiler(>=6.2)` and `#available(macOS 26)` would compile out and the
+  # job would prove nothing about them. macos-26 compiles them.
+  app:
+    name: app build and test
+    runs-on: macos-26
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Toolchain
+        run: |
+          swift --version
+          xcodebuild -version
+          sw_vers
+
+      - name: Build (release)
+        working-directory: App
+        run: swift build -c release
+
+      # FujimmBarTests covers the decoding of the CLI's JSON and the values the
+      # panel derives from it: no window, no card, no subprocess.
+      - name: Test
+        working-directory: App
+        run: swift test
+
+      # Rendering the panels (--snapshot, --window-snapshot) stays a local
+      # step: the PNGs exist to be looked at, and CLAUDE.md asks for that after
+      # every UI change. A CI run that renders them and nobody opens them only
+      # buys the chance of writing files into the checkout.
       - name: Working tree is clean
         run: |
           if [ -n "$(git status --porcelain)" ]; then
