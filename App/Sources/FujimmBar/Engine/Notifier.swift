@@ -53,9 +53,14 @@ final class UserNotifier: NSObject, Notifying, UNUserNotificationCenterDelegate 
     /// "Back up" on an insertion notification, with the card's volume UUID.
     var onBackUp: (String) -> Void = { _ in }
 
-    /// Deliveries run one after another, so two notices at once (two cards)
-    /// cannot both put the authorization question.
-    private var queue: Task<Void, Never>?
+    /// Notices waiting for the delivery in progress, the latest per id. One
+    /// delivery at a time, so two notices at once (two cards) cannot both put
+    /// the authorization question; and while that question stays unanswered,
+    /// a later notice replaces an earlier one with the same id instead of
+    /// piling up behind it, so the answer releases one per card and one for
+    /// the last import, not a backlog.
+    private var waiting: [Notice] = []
+    private var delivering = false
 
     override init() {
         super.init()
@@ -71,14 +76,30 @@ final class UserNotifier: NSObject, Notifying, UNUserNotificationCenterDelegate 
     }
 
     func post(_ notice: Notice) {
-        let previous = queue
-        queue = Task {
-            await previous?.value
-            await deliver(notice)
+        waiting.removeAll { $0.id == notice.id }
+        waiting.append(notice)
+        guard !delivering else { return }
+        delivering = true
+        Task {
+            while !waiting.isEmpty {
+                let allowed = await isAllowed()
+                let batch = waiting
+                waiting.removeAll()
+                guard allowed else {
+                    for notice in batch {
+                        Log.notifications.notice("not sent: \(notice.title, privacy: .public)")
+                    }
+                    continue
+                }
+                for notice in batch { await deliver(notice) }
+            }
+            delivering = false
         }
     }
 
-    private func deliver(_ notice: Notice) async {
+    /// Whether notifications may be sent, asking the first time. May wait as
+    /// long as the user leaves the question unanswered.
+    private func isAllowed() async -> Bool {
         let center = UNUserNotificationCenter.current()
         let settings = await center.notificationSettings()
         switch settings.authorizationStatus {
@@ -86,23 +107,23 @@ final class UserNotifier: NSObject, Notifying, UNUserNotificationCenterDelegate 
             Log.notifications.notice("asking for authorization")
             do {
                 let granted = try await center.requestAuthorization(options: [.alert, .sound])
-                guard granted else {
-                    Log.notifications.notice("authorization refused: nothing will be sent")
-                    return
-                }
-                Log.notifications.notice("authorization granted")
+                Log.notifications.notice("authorization \(granted ? "granted" : "refused: nothing will be sent", privacy: .public)")
+                return granted
             } catch {
                 let ns = error as NSError
                 Log.notifications.error("authorization failed (not a refusal): \(ns.domain, privacy: .public) \(ns.code) \(ns.localizedDescription, privacy: .public)")
-                return
+                return false
             }
         case .denied:
-            Log.notifications.notice("not sent, notifications are off for FujimmBar: \(notice.title, privacy: .public)")
-            return
+            Log.notifications.notice("notifications are off for FujimmBar")
+            return false
         default:
-            break
+            return true
         }
+    }
 
+    private func deliver(_ notice: Notice) async {
+        let center = UNUserNotificationCenter.current()
         let content = UNMutableNotificationContent()
         content.title = notice.title
         content.body = notice.body
