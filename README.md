@@ -79,6 +79,11 @@ and copies nothing.
 
 ## Install
 
+Each [release](https://github.com/isitanth/fujimm/releases) carries the CLI
+for Apple silicon (`fujimm-<v>-macos-arm64.tar.gz`) and, from 1.2.0, the menu
+bar app (`FujimmBar-<v>-macos-arm64.dmg`), each with its SHA-256. Or build
+from source:
+
 ```bash
 git clone https://github.com/isitanth/fujimm.git
 cd fujimm
@@ -87,7 +92,9 @@ cd fujimm
 
 Builds a release binary and puts it on your `PATH`. macOS 13+, Swift 5.9+, no
 dependencies — `swift build` works offline and links only against system
-frameworks.
+frameworks. `scripts/fresh.sh` (Swift 6.2+) removes every earlier build, tests
+both packages and produces the release files in `dist/`; see
+[docs/releasing.md](docs/releasing.md).
 
 ## Use
 
@@ -193,6 +200,9 @@ it means photographs are still on the card.
 card, which days are already backed up, and runs the import with a progress
 bar. It never re-implements any of the import policy — it calls `fujimm` and
 shows the answer.
+
+Download the DMG from the latest release, open it and drag FujimmBar to
+Applications (then see "signed ad hoc" below), or build it:
 
 ```bash
 scripts/bundle-app.sh --install    # build it and put it in /Applications

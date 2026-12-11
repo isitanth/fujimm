@@ -1,5 +1,9 @@
 # Claude Code brief: fujimm 1.2.0 on GitHub, the CLI and a DMG
 
+> **Superseded on 11 December 2026.** The author asked for the release without
+> the workflow this brief plans: `scripts/fresh.sh` builds the files locally
+> and `docs/releasing.md` lists the publishing steps. Kept for the reasoning.
+
 One session, **after phase 2** (`docs/claude-code/phase-2-ship.md`) is
 finished and pushed. It adds `scripts/fresh.sh` (wipe earlier builds,
 rebuild and test everything, produce the release files) and a release

@@ -45,6 +45,29 @@ all between the first byte and the summary.
 Ctrl-C is unchanged — partial file removed, summary printed, exit 130 — and is
 now covered by a test, which the progress stream is what made possible.
 
+### FujimmBar, the menu bar app
+
+New in this release, and the first program to use the two additions above. It
+shows what is on the card and which days are already backed up, imports with
+a progress bar, and ejects. It never re-implements import policy: it runs the
+`fujimm` it carries inside its bundle and shows the answer. It follows the
+card reader through DiskArbitration, notifies when a card is inserted and when
+an import ends, and can open at login. It is for Apple silicon, macOS 14 or
+later, and is signed ad hoc and not notarized: a downloaded copy needs
+`xattr -dr com.apple.quarantine /Applications/FujimmBar.app` once.
+
+Known limits in 1.2.0:
+
+- A card that holds files fujimm does not recognise, which it copies only
+  with `--other`, shows as "Backed up", and the panel's Eject skips its
+  not-backed-up alert. The CLI's own eject gate does count those files.
+- After **Stop**, the panel stops following the import as soon as it sends
+  the stop signal, not when `fujimm` has actually finished; the CLI itself
+  still removes the partial file and exits 130.
+- Stopping and resuming, mounting and unmounting, and paging the day strip
+  are covered by tests, and the CLI side of the first two by a real card, but
+  none of them has been clicked through the panel with a card yet.
+
 ## 1.1.1
 
 Minor change fixes.
