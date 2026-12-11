@@ -21,7 +21,7 @@ The CLI stays the product. The app makes it usable without a terminal:
 | | |
 |---|---|
 | CLI | **1.2.0** on `feature/menubar-bundle` (PR #5, not in `main`): `byDay` and `--progress ndjson`, 59 tests. Not tagged; 1.1.1 is still the released version. |
-| App | Phase 2 done up to its ship line except the gaps listed below: the bundle, install and DMG, the login item, DiskArbitration in place of the poll, notifications. The live test through the panel ran on 11 December. Item 7 (automatic import, French) was dropped. `FujimmBarTests`: 87 tests. |
+| App | Phase 2 done up to its ship line except the gaps listed below: the bundle, install and DMG, the login item, DiskArbitration in place of the poll, notifications. The live test through the panel ran on 11 December. Item 7 (automatic import, French) was dropped. `FujimmBarTests`: 98 tests. |
 | CI | Both jobs, the CLI and the app, run on every push of `feature/menubar-bundle`. |
 
 ### Checked through the panel, 11 December 2026
@@ -37,7 +37,7 @@ of its panel window:
 |---|---|
 | Login item | First read: `notFound` (a build the system had not seen). Toggle on: `register` ok, then `enabled`, and FujimmBar listed once in System Settings > General > Login Items. After a rebuild and a reinstall to the same path: still `enabled`, still listed once, with no stale entry and no duplicate. Toggle off: `unregister` ok, then `notRegistered`, and the entry gone at once. |
 | Insertion | DiskWatcher's `appeared disk4s1` came about 100 ms before NSWorkspace's mount notification. The first refresh was NSWorkspace's; DiskWatcher's ran as the queued pass. |
-| Notifications | Authorization was asked at the first notification, not at launch, and granted. "Fujifilm card inserted · Untitled · Not backed up · 18 files · 1,9 GB", with Back up. A click on it opened the panel, which stayed open, so `MenuBarPanel` needed no change. After the import: "Import finished · Untitled, 11 déc. · Copied 18 files · 1,9 GB · 7s". A relaunch with the card already in the reader announced nothing, as the insertion rule says. |
+| Notifications | Authorization was asked at the first notification, not at launch, and granted. "Fujifilm card inserted · Untitled · Not backed up · 18 files · 1.9 GB", with Back up. A click on it opened the panel, which stayed open, so `MenuBarPanel` needed no change. After the import: "Import finished · Untitled, Dec 11 · Copied 18 files · 1.9 GB · 7s". (Quoted in English formatting: the test Mac's French locale printed the date and the sizes the French way, as the panel does.) A relaunch with the card already in the reader announced nothing, as the insertion rule says. |
 | Import and progress bar | The single-day backup from the day strip's context menu, which on a one-day card copies the same files as the whole card: the bar moved, 5 % at 2/18 (248 MB/s), 73 % at 13/18 (251 MB/s), then "Backed up · 100 %" and the day ticked. 18 files, 1.9 GB, in 7 s. A `.part` existed while each file copied; none was left. This is the first time `--progress ndjson` drove a real bar. |
 | Eject alert | The panel's Eject on the card, not backed up: the app's alert ("Untitled holds files that are not backed up.", Back Up First / Eject Anyway / Cancel). Cancel left the card mounted. |
 | Launch refresh | Found by this test: launched with no removable disk attached, the app logged the DiskArbitration replay (internal volumes only, all ignored) and then no refresh at all. Fixed in `7d75958`: the replay always ends in one refresh. Seen after the fix with the card attached; the no-disk case after the fix was not relaunched. |
@@ -63,6 +63,14 @@ shows them having run:
   "Import failed" notifications, which are covered by `NotificationTests` only.
 - **The removable-volume prompt.** It is not in the TCC log for this build, and
   whether it appeared is not known. Decision 7's note is unchanged.
+
+Known and not fixed, found by the phase 2 review (older than phase 2): the
+app reads a card as backed up from the summary's `planned`, `renamed` and
+`unreadable`, and ignores `unknownExtensions`. A file of a type fujimm does
+not recognise is never copied without `--other`, and the CLI's eject gate
+counts it as left behind; the panel does not, so it shows such a card as
+"Backed up" and its Eject skips the alert. Deciding how the panel should
+show files fujimm will not copy is a design question for the author.
 
 ### Checked with a real card, 7 December 2026
 
@@ -134,8 +142,12 @@ Refresh triggers, each logged with its source (`/usr/bin/log show --predicate
   A mount raises both, and the refresh queue runs the second as one more pass.
 - **The panel**: opening it, the refresh button, and every panel action
   (mount, unmount, eject, the end of an import).
+- **Settings**: saving the destination, Verify or "Eject after a clean
+  import".
 - Demo mode has no watcher: it refreshes once at launch and on the triggers
-  above.
+  above. So does live mode in the one case where no DiskArbitration session
+  can be made (`DASessionCreate` fails): NSWorkspace still reports mounts,
+  only unmounted media goes unseen.
 
 Notifications (UserNotifications, the bundled app only), one per event:
 
@@ -147,21 +159,29 @@ Notifications (UserNotifications, the bundled app only), one per event:
     the way every refresh matches devices — not by anything the CLI says;
   - the notification goes out only once that card's dry run has given a
     state, and once per insertion;
-  - the UUID is forgotten when DiskArbitration stops reporting the disk, so
-    unmounting and mounting again is not an insertion, and taking the card
-    out and putting it back is;
+  - the UUID is forgotten as soon as DiskArbitration reports the disk gone,
+    so unmounting and mounting again is not an insertion, and taking the
+    card out and putting it back is, however quickly;
+  - a card pulled out during the refresh that would have announced it is
+    not announced;
   - **a card already in the reader at the first successful refresh after
     launch** (at login, after an install) **is not an insertion**: that
     refresh seeds the known UUIDs and announces nothing.
 - **An import finished**, with its figures, or **failed**, with its reason:
   for exit 3 the summary's failures and unreadable folders (the count and the
-  first reason), for exit 2 fujimm's stderr. A Stop the user pressed is not a
-  failure and sends nothing.
+  first reason), for exit 2 fujimm's stderr (its reason and the indented
+  detail under it, such as the space needed). A Stop the user pressed is not
+  a failure and sends nothing; an exit 130 the panel did not ask for (fujimm
+  interrupted from outside) is "Import interrupted".
 
 Authorization is asked the first time a notification would be sent, never at
-launch; a refusal sends nothing more. A click opens the panel; "Back up"
-starts the panel's own import through `BarStore`, under the panel's own
-conditions. Without an app bundle (swift run, `--probe`, the test runner)
+launch; a refusal sends nothing more. While the question is unanswered, a
+later notice replaces an earlier one with the same id rather than queueing
+behind it. A click opens the panel; "Back up" starts the panel's own import
+through `BarStore`, under the panel's own conditions. When it cannot start
+(the card is backed up, gone, or another import runs) it opens the panel
+instead, and when its click is what launched the app it waits for the first
+refresh to list the card. Without an app bundle (swift run, `--probe`, the test runner)
 `UNUserNotificationCenter.current()` would kill the process, so there the
 notifier is one that sends nothing.
 
@@ -508,7 +528,7 @@ The CI job building `App/` on a `macos-26` runner is already in
 ```bash
 cd App
 swift run FujimmBar                        # demo data, no card needed
-swift run FujimmBar --live                 # the real fujimm and diskutil
+swift run FujimmBar --live                 # the real fujimm, diskutil and DiskArbitration
 swift run FujimmBar --probe --live         # print what the live engine sees
 swift run FujimmBar --snapshot /tmp/shots  # every state on simulated glass, plus final.png
 swift run FujimmBar --window-snapshot /tmp/shots  # every state through a real AppKit window

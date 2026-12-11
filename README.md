@@ -215,8 +215,9 @@ rebuild and a reinstall to the same place without a duplicate or a stale
 entry left behind, and turning the switch off removes it at once.
 
 **Notifications.** The app tells you when a Fujifilm card is inserted, with
-whether it is backed up and a **Back up** button when there is something to
-copy, and when an import finishes or fails, with its figures or its reason. A
+whether it is backed up and a **Back up** button whenever the panel would
+offer one, and when an import finishes or fails, with its figures or its
+reason. A
 card that is already in the reader when the app starts (at login, say) is not
 announced. macOS asks for permission the first time a notification is due,
 not at launch; refuse, and the app sends nothing and does not ask again.

@@ -18,7 +18,8 @@ struct CLIEngine: FujimmEngine {
         if let override = ProcessInfo.processInfo.environment["FUJIMM_PATH"] {
             candidates.append(override)
         }
-        // Phase 2: the app bundle ships its own copy in Contents/MacOS.
+        // The app bundle ships its own copy in Contents/MacOS
+        // (scripts/bundle-app.sh), version-locked with the app.
         if let bundled = Bundle.main.url(forAuxiliaryExecutable: "fujimm") {
             candidates.append(bundled.path)
         }

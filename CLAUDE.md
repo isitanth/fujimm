@@ -96,7 +96,7 @@ After any UI change in `App/`, render the snapshots and look at them.
   trailer: removing it means rewriting history, which is the author's call.
 - English everywhere in the repository. Comments say why, not what.
 - Work on a branch; CI (`.github/workflows/ci.yml`) builds and tests the CLI
-  on macOS for every push.
+  (macOS 15) and the App package (macOS 26) for every push.
 - `BACKLOG.md`, `NEXT-SESSION.md` and `RELEASE-*.md` are local working notes,
   gitignored on purpose. Keep them local; put durable decisions in `docs/`.
 - `fujimm-technical-documentation.pdf` is generated and gitignored.
@@ -112,7 +112,8 @@ gitignored.
 
 Deny rules match a command's prefix, so they stop the obvious spelling and
 not every one: `git push` while `main` is checked out slips past
-`git push origin main`. Branch protection on `main` is what actually holds.
+`git push origin main`. `main` has no branch protection and no ruleset
+(checked 11 December 2026), so these rules and care are all that hold.
 The file is a reminder with teeth, not a sandbox.
 
 ## Prompts
@@ -123,8 +124,9 @@ The file is a reminder with teeth, not a sandbox.
   brief is superseded.
 - `docs/claude-code/phase-2-ship.md`: finish phase 2 (login item,
   DiskArbitration, notifications, the live test with a card). Done on 11
-  December 2026; what the live test did not reach is listed in
-  docs/menubar-app.md, "Status".
+  December 2026 except the gaps of its live test (item 6 is "Partly done"
+  in docs/menubar-app.md, "Phases", and the gaps are listed in "Status").
+  Whether they hold the release back is the author's call.
 - `docs/claude-code/github-release.md`: after phase 2, release 1.2.0 on
   GitHub, the CLI tarball and the app as a DMG, built by a tag-triggered
   workflow; `scripts/fresh.sh`. The current brief.
