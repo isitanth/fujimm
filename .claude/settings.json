@@ -63,5 +63,9 @@
       "Bash(gh pr create:*)",
       "Bash(gh issue list:*)"
     ]
+  },
+  "attribution": {
+    "commit": "",
+    "pr": ""
   }
 }

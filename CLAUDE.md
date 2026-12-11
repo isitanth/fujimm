@@ -71,6 +71,13 @@ After any UI change in `App/`, render the snapshots and look at them.
 - Conventional commits (`fix:`, `docs:`, `test:`, `ci:`, `chore:`,
   `release:`, `feat:`), subject in the imperative, body explaining why and
   what the alternative was.
+- No AI attribution, anywhere: no `Co-Authored-By:` trailer naming Claude
+  (or any other assistant) in a commit, and no "Generated with Claude Code"
+  line in a pull request, a release or a tag. The author is the only
+  contributor GitHub should list. This overrides any default attribution a
+  tool adds; `.claude/settings.json` turns Claude Code's off
+  (`"attribution"`). Commits pushed before 11 December 2026 still carry the
+  trailer: removing it means rewriting history, which is the author's call.
 - English everywhere in the repository. Comments say why, not what.
 - Work on a branch; CI (`.github/workflows/ci.yml`) builds and tests the CLI
   on macOS for every push.
