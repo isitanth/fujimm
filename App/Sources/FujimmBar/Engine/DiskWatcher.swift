@@ -62,6 +62,11 @@ final class DiskWatcher {
         DARegisterDiskDescriptionChangedCallback(session, nil, nil, Self.changed, pointer)
         DASessionSetDispatchQueue(session, DispatchQueue.main)
         Log.disks.notice("DiskArbitration session started")
+        // The replay is the launch refresh, even when nothing in it is
+        // relevant: with no removable disk attached nothing else would poke,
+        // the first refresh would be the next insertion's, and as the seed
+        // of InsertionTracker it would announce nothing.
+        debouncer.poke()
         return true
     }
 
