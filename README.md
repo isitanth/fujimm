@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="design/identity/logotype/lockup-horizontal-dark.svg">
+  <img alt="fujimm" src="design/identity/logotype/lockup-horizontal.svg" width="300">
+</picture>
+
 # fujimm (fuji media manager)
 
 Current feature is to sort a Fujifilm card into per-day folders over a simple CLI command.
