@@ -270,9 +270,11 @@ $ fujimm --dry-run --json
 
 `status` is `ok`, `partial` (something failed or could not be read),
 `interrupted`, or `nothing-to-import` — which is a deliberately minimal
-document, `{"schemaVersion":1,"status":"nothing-to-import","imported":0,"failed":0}`,
-with no counts to report. `fujimm --list --json` is its own document again:
-`{"cards":[…]}`, or `{"status":"no-card","cards":[],"imported":0}` with exit 1.
+document with no counts to report, only what stays on the card, since a card
+that holds nothing fujimm copies is not an empty card:
+`{"schemaVersion":1,"status":"nothing-to-import","imported":0,"failed":0,"unreadable":[],"unknownExtensions":{}}`.
+`fujimm --list --json` is its own document again: `{"cards":[…]}`, or
+`{"status":"no-card","cards":[],"imported":0}` with exit 1.
 
 `byDay` is the summary split by shooting day, in day order. `photos`, `videos`
 and `other` count what was scanned for that day and `bytes` is all of it.

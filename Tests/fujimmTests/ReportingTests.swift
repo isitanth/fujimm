@@ -28,6 +28,27 @@ final class ReportingTests: XCTestCase {
         XCTAssertEqual(unknown["XYZ"], 1, "the .XYZ file was not reported anywhere")
     }
 
+    /// A card with nothing on it that fujimm copies is not an empty card. The
+    /// panel ejects an empty one without a question, so `nothing-to-import`
+    /// has to say what is there.
+    func testWhatIsLeftBehindAppearsWhenThereIsNothingToImport() throws {
+        let box = try Sandbox()
+        let card = try box.card("card")
+        let dest = try box.directory("import")
+
+        let empty = try Harness.run(box.arguments(source: card.root, dest: dest, ["--dry-run", "--json"]))
+        XCTAssertEqual(empty.json?["status"] as? String, "nothing-to-import")
+        XCTAssertEqual(empty.json?["unknownExtensions"] as? [String: Int], [:])
+        XCTAssertEqual((empty.json?["unreadable"] as? [Any])?.count, 0)
+
+        try writeFixture(card.images.appendingPathComponent("IMG_0001.CR3"), bytes: 3_000, day: day)
+        try writeFixture(card.images.appendingPathComponent("IMG_0002.CR3"), bytes: 3_000, day: day)
+        let other = try Harness.run(box.arguments(source: card.root, dest: dest, ["--dry-run", "--json"]))
+        XCTAssertEqual(other.exitCode, 0)
+        XCTAssertEqual(other.json?["status"] as? String, "nothing-to-import")
+        XCTAssertEqual(other.json?["unknownExtensions"] as? [String: Int], ["CR3": 2])
+    }
+
     func testJSONCarriesASchemaVersion() throws {
         let box = try Sandbox()
         let card = try box.card("card")
