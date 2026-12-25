@@ -1,9 +1,10 @@
 # Claude Code brief: reuse GlassMenuKit in another project
 
-GlassMenuKit is the panel template from FujimmBar: a SwiftUI menu bar panel
-in the style of the macOS Tahoe Weather panel (glass card, header with a
-large value, gradient gauge, column strip, hoverable list, folding section,
-command rows). It has no dependency on fujimm.
+GlassMenuKit is the panel template from FujimmBar: a SwiftUI menu bar panel in
+Liquid Glass, for macOS 27 and later. Two anatomies: one surface in the style of
+the macOS Weather panel (header with a large value, gradient gauge, column
+strip, hoverable list, folding section, command rows), or several surfaces with
+items that travel between them. It has no dependency on fujimm.
 
 Paste this into Claude Code at the root of the *other* project, after
 editing the two lines in angle brackets.
@@ -32,17 +33,34 @@ How to proceed:
      DisclosureSection  tinted header that folds the rows below it
      FooterRow       command rows with a bound, displayed keyboard shortcut
      PanelDivider, PanelSection   separators and free-form content
+     ZoneBoard       instead of GlassPanel when the content is items that
+                     change group (mounted / not mounted, running / stopped):
+                     one glass surface per zone, and an item whose zone
+                     changes glides to the other. Drive it from the real
+                     state, never from the button press.
+     PanelButtonStyle   .standard, .prominent (one per item at most), .icon,
+                     on any Button. Fills, not glass.
+     PanelProgressBar, PanelSpinner   how far, and "asked, not done yet"
    Show me the mapping as a table and wait for my OK.
 4. Keep content as data: a store or view model produces strings, PanelIcon
    values and StripItem arrays; views only arrange components. Put all
    wording and per-state glyphs in one Presentation file.
-5. Host it in a MenuBarPanel(cornerRadius:appearance:onOpen:content:), kept
-   alive for the app's lifetime. Use GlassPanel(background: .glassCard) with
-   cardInset 0: the card's glass is then the whole panel. Keep at least one
-   scene besides Settings (an uninserted MenuBarExtra does), or SwiftUI
-   opens Settings at launch. Not MenuBarExtra(...).menuBarExtraStyle(.window):
-   that window draws a glass of its own with ~7 pt corners no public API
-   changes, so a glass card inside it is two surfaces.
+5. Host it in a MenuBarPanel(title:onOpen:content:), kept alive for the app's
+   lifetime. The window has no look of its own: the content draws its
+   surfaces (GlassPanel or ZoneBoard, background .glassCard) at the size it
+   wants, and the window follows. Add no glass anywhere else: GlassSurface is
+   the only file that calls glassEffect, behind the content and never around
+   it. Force no appearance, and give explicit colours to bars and symbols
+   only. Keep at least one scene besides Settings (an uninserted MenuBarExtra
+   does), or SwiftUI opens Settings at launch. Not
+   MenuBarExtra(...).menuBarExtraStyle(.window): that window draws a glass of
+   its own with ~7 pt corners no public API changes, so glass inside it is
+   glass on glass.
+   The menu bar opens and closes the panel through the item's expanded
+   interface session (NSStatusItem.expandedInterfaceDelegate, macOS 27);
+   MenuBarPanel is its delegate, so set no other. open() shows the panel
+   without a press, from a notification for instance, and then the item is
+   not lit: only the menu bar can begin a session.
    The menu bar glyph is one of two things:
      setSymbol(_:accessibilityDescription:)   an SF Symbol, drawn as a
                     template; the symbol carries its own description
@@ -53,7 +71,10 @@ How to proceed:
                     its accessibility label and tooltip, and only when it
                     changes, so it can be passed with every frame.
    The panel also tells the app:
-     isOpen                   the panel is open now (from open() to close())
+     isOpen                   the panel is open now (from open() to close());
+                              views read it as the isPanelOpen environment
+                              value. Changes while it is closed are not
+                              animated when it opens
      isItemVisible            false while the displays sleep, the session is
                               switched out, or the item's window is occluded;
                               true until the window server says otherwise
@@ -74,9 +95,9 @@ How to proceed:
    PanelSnapshot on a SnapshotBackdrop using background .flat(...) (glass
    does not render in ImageRenderer), and #Preview blocks for each state.
    Render, look at the PNGs, fix, repeat.
-7. Theme tweaks go through GlassMenuTheme (.glassMenuTheme(_:)), not by
-   editing component files.
+7. Theme tweaks go through GlassMenuTheme (.glassMenuTheme(_:)), its motion
+   included (theme.motion), not by editing component files.
 
-Targets macOS 14+; glass appears on macOS 26+ and degrades to a material
-before. Swift 6 language mode. No third-party dependencies.
+Targets macOS 27 and later (Xcode 27). Swift 6 language mode. No third-party
+dependencies.
 ```

@@ -31,6 +31,16 @@ final class ContractDecodingTests: XCTestCase {
         XCTAssertEqual(summary.dryRun, true)
     }
 
+    /// The same document from a card that holds only files fujimm does not
+    /// copy. A binary without the two keys is the case above, and reads as an
+    /// empty card.
+    func testNothingToImportSaysWhatIsLeftOnTheCard() throws {
+        let line = #"{"schemaVersion":1,"status":"nothing-to-import","imported":0,"failed":0,"unreadable":[],"unknownExtensions":{"CR3":2}}"#
+        let summary = try JSONDecoder().decode(RunSummary.self, from: Data(line.utf8))
+
+        XCTAssertEqual(BackupState(report: summary), .backedUpExcept(files: 0, leftovers: Leftovers(extensions: ["CR3": 2])))
+    }
+
     /// A dry run over a partly imported card, with the phase 1 `byDay` field.
     func testDryRunSummaryWithByDayDecodes() throws {
         let line = """

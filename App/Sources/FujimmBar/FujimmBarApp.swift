@@ -6,7 +6,8 @@ import SwiftUI
 //
 //   swift run FujimmBar                    demo data, no card needed
 //   swift run FujimmBar --live             the fujimm binary + diskutil
-//   swift run FujimmBar --snapshot <dir>   every panel state as PNG, on simulated glass
+//   swift run FujimmBar --snapshot <dir>   every panel state as PNG, on simulated glass,
+//                                          light and dark
 //   swift run FujimmBar --window-snapshot <dir>   the same through a real AppKit window
 //   swift run FujimmBar --glyph-snapshot <dir>    the shipped menu bar glyph frames as PNG
 //   swift run FujimmBar --glyph-demo       the glyph plays the brief's storyboards
@@ -53,7 +54,9 @@ enum Probe {
         if store.cards.isEmpty { print("cards    none") }
         for card in store.cards {
             print("card     \(card.info.name)  \(card.info.path)  fujifilm=\(card.info.fujifilm)  disk=\(card.device?.identifier ?? "?")")
-            print("         \(card.state.title)  \(card.state.heroValue)  \(card.state.detail ?? "")")
+            print("         \(card.state.title)  \(card.savedPercent.map(Fmt.percent) ?? "…")"
+                  + "  \(card.caption(BackupPlace(store.destination)) ?? "")")
+            if let warning = card.warning { print("         \(warning)") }
             // One line per day, with its state: that state comes from the
             // summary's `byDay`, so this is also how to see from a terminal
             // whether the fujimm on PATH is new enough to report it. Against
@@ -76,10 +79,9 @@ enum Probe {
 
 struct FujimmBarApp: App {
     @State private var store: BarStore
-    /// The menu bar item and its panel. Not a `MenuBarExtra`: that window
-    /// draws a glass of its own in corners macOS fixes at about 7 pt, which
-    /// no public API changes. `MenuBarPanel` (GlassMenuKit) makes the panel's
-    /// own Liquid Glass the only surface, at 18 pt, like the Weather panel.
+    /// The menu bar item and its panel. Not a `MenuBarExtra`, whose window
+    /// draws one glass of its own: the panel is two, and they are the only
+    /// surfaces (GlassMenuKit, `MenuBarPanel`).
     @State private var menuBar: MenuBarPanel
     /// The animated glyph in that item, following the store.
     @State private var glyph: MenuBarGlyph
@@ -93,12 +95,8 @@ struct FujimmBarApp: App {
             NSApplication.shared.setActivationPolicy(.accessory)
         }
         let store = BarStore.makeDefault()
-        let menuBar = MenuBarPanel(
-            cornerRadius: GlassMenuTheme.fujimmMenuBar.cardCornerRadius,
-            appearance: NSAppearance(named: .darkAqua),
-            onOpen: { store.panelDidAppear() }
-        ) {
-            FujimmPanel(store: store, theme: .fujimmMenuBar)
+        let menuBar = MenuBarPanel(title: "fujimm", onOpen: { store.panelDidAppear() }) {
+            FujimmPanel(store: store)
         }
         // Here, before launch finishes, as Apple wants the notification
         // center's delegate set; and here, because this is where both the
@@ -128,8 +126,7 @@ struct FujimmBarApp: App {
         // Never inserted, so it shows nothing: it is here so Settings is not
         // the app's only scene, which SwiftUI opens at launch. The menu bar
         // item is MenuBarPanel's. `defaultLaunchBehavior(.suppressed)` on
-        // Settings says this directly but needs macOS 15, and a scene builder
-        // has no `if #available … else` to fall back with.
+        // Settings would say this directly; it has not been tried at login.
         MenuBarExtra("fujimm", systemImage: "sdcard", isInserted: .constant(false)) {
             EmptyView()
         }
@@ -142,34 +139,44 @@ struct FujimmBarApp: App {
 
 @MainActor
 enum Snapshots {
-    /// Every state on simulated glass, one PNG each, plus final.png with the
-    /// states side by side. Real Liquid Glass is drawn by the window server
-    /// and never reaches ImageRenderer; `.simulatedGlass` approximates it
-    /// (wallpaper blurred and tinted) so the look can be judged offline.
+    private static let schemes: [ColorScheme] = [.dark, .light]
+
+    /// Every state on simulated glass, one PNG each per appearance, plus
+    /// final.png with the main ones side by side. Real Liquid Glass is drawn
+    /// by the window server and never reaches ImageRenderer; `.simulatedGlass`
+    /// approximates it (wallpaper blurred and tinted) so the look can be
+    /// judged offline.
     static func write(to directory: URL) -> Int32 {
         _ = NSApplication.shared
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             for scenario in PreviewScenario.allCases {
-                let view = GlassPreviewStage {
-                    FujimmPanel(store: .preview(scenario), background: .simulatedGlass)
+                for scheme in schemes {
+                    let view = GlassPreviewStage {
+                        FujimmPanel(store: .preview(scenario), background: .simulatedGlass)
+                    }
+                    let name = "fujimmbar-\(scenario.rawValue)-\(scheme == .dark ? "dark" : "light").png"
+                    try PanelSnapshot.write(view, to: directory.appendingPathComponent(name), colorScheme: scheme)
+                    print("wrote \(name)")
                 }
-                let name = "fujimmbar-\(scenario.rawValue).png"
-                try PanelSnapshot.write(view, to: directory.appendingPathComponent(name))
-                print("wrote \(name)")
             }
 
-            let shown: [PreviewScenario] = [.partial, .importing, .backedUp, .noCard]
+            let shown: [PreviewScenario] = [.partial, .importing, .leftovers, .nothingMounted]
             let sheet = GlassPreviewStage(padding: 40) {
-                HStack(alignment: .top, spacing: 30) {
-                    ForEach(shown, id: \.self) { scenario in
-                        VStack(spacing: 14) {
-                            Text(scenario.label)
-                                .font(.system(size: 17, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .shadow(color: .black.opacity(0.4), radius: 6)
-                            FujimmPanel(store: .preview(scenario), background: .simulatedGlass)
+                VStack(alignment: .leading, spacing: 40) {
+                    ForEach(schemes, id: \.self) { scheme in
+                        HStack(alignment: .top, spacing: 30) {
+                            ForEach(shown, id: \.self) { scenario in
+                                VStack(spacing: 14) {
+                                    Text(scenario.label)
+                                        .font(.system(size: 17, weight: .semibold))
+                                        .foregroundStyle(.white)
+                                        .shadow(color: .black.opacity(0.4), radius: 6)
+                                    FujimmPanel(store: .preview(scenario), background: .simulatedGlass)
+                                }
+                            }
                         }
+                        .environment(\.colorScheme, scheme)
                     }
                 }
             }
@@ -183,47 +190,48 @@ enum Snapshots {
     }
 
     /// Renders each state through a real NSHostingView in an off-screen
-    /// window, so the scroll-view pager draws as it does in the app. A layout
-    /// check, not a look check: glass layers defeat `cacheDisplay`, so this
-    /// runs with Liquid Glass off and a flat card.
+    /// window, so the scroll-view pager and the menu draw as they do in the
+    /// app. A layout check, not a look check: glass layers defeat
+    /// `cacheDisplay`, so this runs on a flat surface.
     static func writeHosted(to directory: URL) -> Int32 {
         let app = NSApplication.shared
         app.setActivationPolicy(.prohibited)
-        var noGlass = GlassMenuTheme.fujimm
-        noGlass.usesLiquidGlass = false
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             for scenario in PreviewScenario.allCases {
-                let root = FujimmPanel(
-                    store: .preview(scenario),
-                    background: .flat(Color(white: 0.2, opacity: 0.95)),
-                    theme: noGlass
-                )
-                .padding(20)
-                .background(SnapshotBackdrop())
-                let host = NSHostingView(rootView: root)
-                host.frame.size = host.fittingSize
-                let window = NSWindow(
-                    contentRect: host.frame, styleMask: .borderless,
-                    backing: .buffered, defer: false
-                )
-                window.isOpaque = false
-                window.backgroundColor = .clear
-                window.contentView = host
-                window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
-                window.orderFrontRegardless()
-                // Lazy stacks and scroll positions settle over a few run-loop turns.
-                for _ in 0..<15 { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
-                host.layoutSubtreeIfNeeded()
-                host.display()
+                for scheme in schemes {
+                    let isDark = scheme == .dark
+                    let root = FujimmPanel(
+                        store: .preview(scenario),
+                        background: .flat(Color(white: isDark ? 0.2 : 0.96, opacity: 0.95))
+                    )
+                    .padding(20)
+                    .background(SnapshotBackdrop())
+                    let host = NSHostingView(rootView: root)
+                    host.frame.size = host.fittingSize
+                    let window = NSWindow(
+                        contentRect: host.frame, styleMask: .borderless,
+                        backing: .buffered, defer: false
+                    )
+                    window.appearance = NSAppearance(named: isDark ? .darkAqua : .aqua)
+                    window.isOpaque = false
+                    window.backgroundColor = .clear
+                    window.contentView = host
+                    window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
+                    window.orderFrontRegardless()
+                    // Lazy stacks and scroll positions settle over a few run-loop turns.
+                    for _ in 0..<15 { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+                    host.layoutSubtreeIfNeeded()
+                    host.display()
 
-                guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return 1 }
-                host.cacheDisplay(in: host.bounds, to: rep)
-                let name = "hosted-\(scenario.rawValue).png"
-                try rep.representation(using: .png, properties: [:])?
-                    .write(to: directory.appendingPathComponent(name))
-                window.orderOut(nil)
-                print("wrote \(name)  \(Int(host.bounds.width))x\(Int(host.bounds.height))")
+                    guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return 1 }
+                    host.cacheDisplay(in: host.bounds, to: rep)
+                    let name = "hosted-\(scenario.rawValue)-\(isDark ? "dark" : "light").png"
+                    try rep.representation(using: .png, properties: [:])?
+                        .write(to: directory.appendingPathComponent(name))
+                    window.orderOut(nil)
+                    print("wrote \(name)  \(Int(host.bounds.width))x\(Int(host.bounds.height))")
+                }
             }
             return 0
         } catch {

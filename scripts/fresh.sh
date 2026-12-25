@@ -58,9 +58,8 @@ DIST="$ROOT/dist"
 
 # Checked before anything is removed, so a broken toolchain (an Xcode licence
 # not yet accepted, a stale xcode-select) says so instead of wiping the builds
-# and stopping in silence. 6.2, not 6.0: GlassMenuKit compiles the glass only
-# under `#if compiler(>=6.2)`, and an older compiler would quietly ship the
-# material fallback.
+# and stopping in silence. 6.4 is Xcode 27's: App/Package.swift asks for it,
+# with the macOS 27 SDK.
 if [ "$DO_BUILD" = 1 ]; then
     SWIFT_OUT="$(swift --version 2>&1)" || {
         echo "error: 'swift --version' failed:" >&2
@@ -71,8 +70,8 @@ if [ "$DO_BUILD" = 1 ]; then
         | sed -n 's/.*Swift version \([0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' | head -1)"
     MAJ="${SWIFT_VERSION%%.*}"
     MIN="${SWIFT_VERSION#*.}"
-    if [ -z "$SWIFT_VERSION" ] || [ "$MAJ" -lt 6 ] || { [ "$MAJ" -eq 6 ] && [ "$MIN" -lt 2 ]; }; then
-        echo "error: Swift 6.2 or later is needed (found: ${SWIFT_VERSION:-none})" >&2
+    if [ -z "$SWIFT_VERSION" ] || [ "$MAJ" -lt 6 ] || { [ "$MAJ" -eq 6 ] && [ "$MIN" -lt 4 ]; }; then
+        echo "error: Swift 6.4 (Xcode 27) or later is needed (found: ${SWIFT_VERSION:-none})" >&2
         exit 1
     fi
     # Release names and notes say arm64 and Apple silicon; refuse to build
@@ -185,7 +184,7 @@ cp "$APP_DMG" "$DIST/$DMG"
 
 - \`$TARBALL\`: the \`fujimm\` command-line tool, for Apple silicon, macOS 13
   or later.
-- \`$DMG\`: FujimmBar, the menu bar app, for Apple silicon, macOS 14 or
+- \`$DMG\`: FujimmBar, the menu bar app, for Apple silicon, macOS 27 or
   later. It carries its own \`fujimm\`.
 
 **The app.** Open the DMG and drag FujimmBar to Applications. It is signed ad

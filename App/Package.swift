@@ -1,4 +1,4 @@
-// swift-tools-version:6.0
+// swift-tools-version:6.4
 import PackageDescription
 
 // The menu bar app lives in its own package on purpose. The CLI at the
@@ -6,15 +6,21 @@ import PackageDescription
 // no SwiftUI, no newer toolchain, no newer macOS. Nesting the app here keeps
 // that promise; the root Package.swift does not know this one exists.
 //
-// Three targets:
+// macOS 27 and nothing older (docs/menubar-app.md, decision 10). The panel is
+// opened and closed by the status item's expanded interface session, an API
+// of that release, and one minimum means one code path: no compiler checks,
+// no second look to keep and test.
+//
+// Targets:
 //   GlassMenuKit   the reusable panel template (design only, no fujimm knowledge)
-//   GlassMenuDemo  a replica of the macOS Tahoe Weather panel, to check fidelity
+//   GlassMenuDemo  a replica of the macOS Weather panel, to check fidelity
 //   FujimmBar      the fujimm menu bar app, built from GlassMenuKit
+//   GlassMenuKitTests  the kit's arithmetic: where zones, tiles and the window go
 //   FujimmBarTests the pure logic: decoding the CLI's JSON, and the values the
 //                  panel derives from it. No window, no card, no subprocess.
 let package = Package(
     name: "FujimmBar",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS(.v27)],
     products: [
         .library(name: "GlassMenuKit", targets: ["GlassMenuKit"]),
         .executable(name: "GlassMenuDemo", targets: ["GlassMenuDemo"]),
@@ -34,6 +40,11 @@ let package = Package(
             name: "FujimmBar",
             dependencies: ["GlassMenuKit"],
             path: "Sources/FujimmBar"
+        ),
+        .testTarget(
+            name: "GlassMenuKitTests",
+            dependencies: ["GlassMenuKit"],
+            path: "Tests/GlassMenuKitTests"
         ),
         .testTarget(
             name: "FujimmBarTests",

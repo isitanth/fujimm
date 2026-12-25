@@ -201,10 +201,16 @@ it means photographs are still on the card.
 
 ## FujimmBar, the menu bar app
 
-`App/` holds a menu bar app around the same binary: it shows what is on the
-card, which days are already backed up, and runs the import with a progress
-bar. It never re-implements any of the import policy — it calls `fujimm` and
-shows the answer.
+`App/` holds a menu bar app around the same binary, for macOS 27 or later: it
+shows what is on the card, which days are already backed up, and runs the
+import with a progress bar. It never re-implements any of the import policy —
+it calls `fujimm` and shows the answer.
+
+Its panel has two halves: the volumes that are mounted above, the ones that are
+not below. **Unmount** and **Mount** send a volume from one to the other.
+**Eject** is offered below, and in a right click everywhere; it asks first
+when the card holds anything the backup does not, files of a type `fujimm`
+does not copy included.
 
 Download the DMG from the latest release, open it and drag FujimmBar to
 Applications (then see "signed ad hoc" below), or build it:

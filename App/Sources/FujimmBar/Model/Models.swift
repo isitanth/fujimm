@@ -62,6 +62,83 @@ struct RunSummary: Hashable, Sendable, Decodable {
     var seconds: Double?
 }
 
+/// What a run leaves on the card without having failed: files of a type
+/// fujimm does not copy, and folders it could not open. The CLI's eject gate
+/// counts the same two, and formatting the card would lose them.
+struct Leftovers: Hashable, Sendable {
+    /// Number of files per extension, as the CLI spells it: "CR3", and
+    /// "(none)" for a file without one.
+    var extensions: [String: Int] = [:]
+    var unreadableFolders = 0
+
+    init(extensions: [String: Int] = [:], unreadableFolders: Int = 0) {
+        self.extensions = extensions
+        self.unreadableFolders = unreadableFolders
+    }
+
+    init(report: RunSummary) {
+        self.init(extensions: report.unknownExtensions ?? [:], unreadableFolders: report.unreadable?.count ?? 0)
+    }
+
+    /// The files that can be counted. What an unreadable folder holds cannot.
+    var files: Int { extensions.values.reduce(0, +) }
+    var isEmpty: Bool { files == 0 && unreadableFolders == 0 }
+}
+
+/// A card's numbers, from its last dry run. They outlive the state: while the
+/// card is checked again, or once it is unmounted, they are still the last
+/// thing known about it.
+struct CardFigures: Hashable, Sendable {
+    /// Files already in the backup folder.
+    var saved: Int
+    /// Files fujimm copies that are not there: to copy, to copy beside another
+    /// of the same name, or that it says it could not copy.
+    var toCopy: Int
+    var bytesToCopy: Int64
+    var leftovers = Leftovers()
+
+    init(saved: Int, toCopy: Int, bytesToCopy: Int64, leftovers: Leftovers = Leftovers()) {
+        self.saved = saved
+        self.toCopy = toCopy
+        self.bytesToCopy = bytesToCopy
+        self.leftovers = leftovers
+    }
+
+    init(report: RunSummary) {
+        self.init(
+            saved: report.skipped ?? 0,
+            toCopy: (report.planned ?? 0) + (report.renamed ?? 0) + (report.failed ?? 0),
+            bytesToCopy: report.plannedBytes ?? 0,
+            leftovers: Leftovers(report: report)
+        )
+    }
+
+    /// Every file on the card, the ones fujimm does not copy included: a share
+    /// of anything less would read 100 % on a card that is not safe to format.
+    var files: Int { saved + toCopy + leftovers.files }
+
+    /// How much of the card is in the backup folder, in whole percents; nil
+    /// for a card with nothing on it.
+    var savedPercent: Int? {
+        files > 0 ? percent(Double(saved) / Double(files), isAll: toCopy == 0 && leftovers.isEmpty) : nil
+    }
+
+    /// The same during an import, counting the bytes it has copied so far.
+    func savedPercent(during progress: ImportProgress) -> Int? {
+        guard files > 0 else { return nil }
+        let done = Double(saved) + Double(progress.total) * progress.fraction
+        return percent(done / Double(files), isAll: leftovers.isEmpty)
+    }
+
+    /// Rounded down, and 100 only when nothing at all is left on the card:
+    /// this is the figure people read before they format it in the camera.
+    private func percent(_ share: Double, isAll: Bool) -> Int {
+        // The epsilon keeps 0.29 at 29 where binary floating point gives
+        // 28.999999999999996.
+        min(max(Int(share * 100 + 1e-9), 0), isAll ? 100 : 99)
+    }
+}
+
 struct ImportOptions: Hashable, Sendable {
     var verify = false
     /// Passed to the CLI as --eject, so the CLI's eject gate decides.
@@ -105,29 +182,34 @@ enum BackupState: Hashable, Sendable {
     case notBackedUp(files: Int, bytes: Int64)
     case partial(done: Int, total: Int, remainingBytes: Int64)
     case backedUp(files: Int)
+    /// Everything fujimm copies is saved, and the card also holds files it
+    /// does not copy: there is nothing to do here, and it is not safe to
+    /// format.
+    case backedUpExcept(files: Int, leftovers: Leftovers)
     case importing(ImportProgress)
     case failed(String)
 
     /// Read a dry-run summary. "Already there" is the CLI's own decision
-    /// (same size at the expected path, or same SHA-256 under --verify).
+    /// (same size at the expected path, or same SHA-256 under --verify). A
+    /// `nothing-to-import` document has no counts: they all read zero here.
     init(report: RunSummary) {
-        if report.status == "nothing-to-import" {
-            self = .empty
-            return
-        }
-        let scanned = report.scanned ?? 0
-        let skipped = report.skipped ?? 0
-        let toCopy = (report.planned ?? 0) + (report.renamed ?? 0)
-        let unreadable = report.unreadable?.count ?? 0
+        self.init(figures: CardFigures(report: report))
+    }
 
-        if scanned == 0 {
+    init(figures: CardFigures) {
+        let leftovers = figures.leftovers
+        let scanned = figures.saved + figures.toCopy
+
+        if scanned == 0 && leftovers.isEmpty {
             self = .empty
-        } else if toCopy == 0 && unreadable == 0 {
-            self = .backedUp(files: scanned)
-        } else if skipped == 0 {
-            self = .notBackedUp(files: toCopy, bytes: report.plannedBytes ?? 0)
+        } else if figures.toCopy == 0 && leftovers.unreadableFolders == 0 {
+            self = leftovers.isEmpty
+                ? .backedUp(files: scanned)
+                : .backedUpExcept(files: scanned, leftovers: leftovers)
+        } else if figures.saved == 0 {
+            self = .notBackedUp(files: figures.toCopy, bytes: figures.bytesToCopy)
         } else {
-            self = .partial(done: skipped, total: scanned, remainingBytes: report.plannedBytes ?? 0)
+            self = .partial(done: figures.saved, total: scanned, remainingBytes: figures.bytesToCopy)
         }
     }
 
@@ -137,6 +219,7 @@ enum BackupState: Hashable, Sendable {
         case .notBackedUp: 0
         case .partial(let done, let total, _): total > 0 ? Double(done) / Double(total) : 0
         case .backedUp: 1
+        case .backedUpExcept(let files, let leftovers): Double(files) / Double(files + leftovers.files)
         default: nil
         }
     }
@@ -149,7 +232,7 @@ enum BackupState: Hashable, Sendable {
     var canImport: Bool {
         switch self {
         case .notBackedUp, .partial, .unknown, .failed: true
-        case .backedUp, .empty, .importing, .checking: false
+        case .backedUp, .backedUpExcept, .empty, .importing, .checking: false
         }
     }
 
@@ -211,9 +294,21 @@ struct CardItem: Identifiable, Hashable, Sendable {
     var device: RemovableDevice?
     var state: BackupState
     var days: [DayBucket]
+    /// From the last dry run that answered; nil before the first one does.
+    var figures: CardFigures? = nil
 
     var id: String { info.id }
 
     /// What to hand diskutil: the BSD identifier when known, else the mount path.
     var diskTarget: String { device?.identifier ?? info.path }
+
+    /// How much of the card is in the backup folder, in whole percents; nil
+    /// when that is not known.
+    var savedPercent: Int? {
+        switch state {
+        case .importing(let progress): figures?.savedPercent(during: progress)
+        case .failed, .unknown, .empty: nil
+        case .checking, .notBackedUp, .partial, .backedUp, .backedUpExcept: figures?.savedPercent
+        }
+    }
 }

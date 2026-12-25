@@ -95,6 +95,8 @@ extension GlyphState {
         case .notBackedUp, .partial: self = .toBackUp
         case .importing(let progress): self = .copying(fraction: progress.fraction)
         case .backedUp: self = .copied
+        // Nothing left to import, and still not safe to format: not the tick.
+        case .backedUpExcept: self = .incomplete
         case .empty: self = .empty
         case .failed: self = .error
         }
@@ -117,6 +119,9 @@ struct GlyphSummary: Hashable, Sendable {
         case partlyBackedUp
         /// `error` from a dry run that failed, not from an import.
         case checkFailed
+        /// `incomplete` because the card holds files fujimm does not copy,
+        /// not because an import stopped short.
+        case leftovers
         /// `notMounted` for a volume the app cannot tell from a card
         /// (VolumeRole.unknown), shown because there is no card at all. It
         /// changes the events as well as the words (GlyphEvent.between).
@@ -176,6 +181,7 @@ struct GlyphSummary: Hashable, Sendable {
         let detail: Detail
         switch card.state {
         case .partial: detail = .partlyBackedUp
+        case .backedUpExcept: detail = .leftovers
         case .failed: detail = .checkFailed
         default: detail = .none
         }

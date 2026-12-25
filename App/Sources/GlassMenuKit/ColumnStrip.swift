@@ -8,13 +8,19 @@ public struct StripItem: Identifiable, Hashable, Sendable {
     /// Optional small line under the icon ("10 %" in Weather).
     public var caption: String?
     public var value: String
+    /// The column in words, for VoiceOver and as its tooltip: an icon says
+    /// nothing to one and little to the other.
+    public var summary: String?
 
-    public init(id: String, label: String, icon: PanelIcon, caption: String? = nil, value: String) {
+    public init(
+        id: String, label: String, icon: PanelIcon, caption: String? = nil, value: String, summary: String? = nil
+    ) {
         self.id = id
         self.label = label
         self.icon = icon
         self.caption = caption
         self.value = value
+        self.summary = summary
     }
 }
 
@@ -77,7 +83,7 @@ public struct ColumnStrip<Menu: View>: View {
                         .minimumScaleFactor(0.8)
                 }
             }
-            .frame(height: 34)
+            .frame(height: items.contains { $0.caption != nil } ? 34 : 20)
             Text(item.value)
                 .font(theme.fonts.stripValue)
                 .monospacedDigit()
@@ -85,6 +91,23 @@ public struct ColumnStrip<Menu: View>: View {
                 .minimumScaleFactor(0.75)
         }
         .frame(maxWidth: .infinity)
+        .modifier(Spoken(summary: item.summary))
+    }
+
+    private struct Spoken: ViewModifier {
+        let summary: String?
+
+        @ViewBuilder
+        func body(content: Content) -> some View {
+            if let summary {
+                content
+                    .help(summary)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(summary)
+            } else {
+                content.accessibilityElement(children: .combine)
+            }
+        }
     }
 }
 

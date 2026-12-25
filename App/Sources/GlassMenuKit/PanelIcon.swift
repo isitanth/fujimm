@@ -24,6 +24,7 @@ public enum PanelIcon: Hashable, Sendable {
 
 /// Renders a `PanelIcon` at a given point size.
 public struct PanelIconView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let icon: PanelIcon
     private let size: CGFloat
 
@@ -52,7 +53,7 @@ public struct PanelIconView: View {
             symbol(name)
                 .symbolRenderingMode(.hierarchical)
                 .foregroundStyle(color ?? Color.primary)
-                .symbolEffect(.pulse, options: .repeating)
+                .symbolEffect(.pulse, options: .repeating, isActive: !reduceMotion)
         case .asset(let name):
             Image(name)
                 .resizable()

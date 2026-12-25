@@ -25,7 +25,7 @@ swift run FujimmBar --probe --live            # headless: what the engine sees
 # --live finds ~/.local/bin/fujimm before the build. While that copy is older
 # (1.1.1: no byDay, no --progress), point it at the build:
 FUJIMM_PATH="$PWD/../.build/release/fujimm" swift run FujimmBar --live
-swift run FujimmBar --snapshot .build/shots   # every state on simulated glass, plus final.png
+swift run FujimmBar --snapshot .build/shots   # every state, light and dark, on simulated glass, plus final.png
 swift run FujimmBar --window-snapshot .build/shots  # same, through a real AppKit window
 GLASSMENU_OPEN_PANEL=1 swift run FujimmBar    # real panel opened at launch, for screencapture -l
 swift run GlassMenuDemo          # Weather replica: the kit's fidelity check
@@ -66,9 +66,14 @@ After any UI change in `App/`, render the snapshots and look at them.
   JSON `byDay` share, so the two cannot disagree; `Progress` writes the
   `--progress ndjson` lines. Tests in `Tests/fujimmTests` spawn the binary
   against synthetic fixture cards (`Fixtures.swift`, `Harness.swift`).
-- App: `App/` (own `Package.swift`, Swift 6, macOS 14+).
+- App: `App/` (own `Package.swift`, Swift 6, macOS 27+, Xcode 27).
   - `GlassMenuKit`: reusable panel components. Design only, no fujimm types.
-    Icons are data (`PanelIcon`), sizes and fonts live in `GlassMenuTheme`.
+    Icons are data (`PanelIcon`), sizes and fonts live in `GlassMenuTheme`,
+    springs and durations in `PanelMotion`. `GlassSurface` is the only file
+    that calls `glassEffect`: glass goes behind content, and nothing on glass
+    is glass. `ZoneBoard` is the two-zone layout, its arithmetic in
+    `ZoneGeometry`; `MenuBarPanel` is the item and its window, its arithmetic
+    in `PanelPlacement`.
   - `FujimmBar`: `BarStore` (state, refresh triggers, actions), `CLIEngine`
     (runs fujimm), `DiskutilService` (mount, unmount, eject), `MockWorld`
     (demo data), `DiskWatcher` (DiskArbitration callbacks: when to refresh,
@@ -77,8 +82,13 @@ After any UI change in `App/`, render the snapshots and look at them.
     one subsystem), `Store/Events.swift` (the insertion rule and how an
     import ended, as values), `Views/Presentation.swift` (all wording and
     glyphs per state, notifications and the login switch included),
-    `Views/FujimmPanel.swift`, `CardPlatter.swift`, `PanelChrome.swift`
-    (the final design; its rules are in docs/menubar-app.md, "Final design").
+    `Model/PanelDevice.swift` (one volume and the zone it is in),
+    `Views/FujimmPanel.swift`, `DeviceTile.swift`, `CardDetail.swift`,
+    `EjectFlow.swift` (the design; its rules are in docs/menubar-app.md, "Two
+    zones").
+  - A tile moves when the refreshed state says so, never when a button is
+    pressed: `BarStore.pending` and `problems` are what the panel shows in
+    between.
   - The app never re-implements import policy: it calls the binary and shows
     the answer. Anything the app needs from the CLI becomes a flag plus JSON,
     with tests, in the CLI first.
@@ -97,7 +107,7 @@ After any UI change in `App/`, render the snapshots and look at them.
   trailer: removing it means rewriting history, which is the author's call.
 - English everywhere in the repository. Comments say why, not what.
 - Work on a branch; CI (`.github/workflows/ci.yml`) builds and tests the CLI
-  (macOS 15) and the App package (macOS 26) for every push.
+  (macOS 15) and the App package (macOS 27) for every push.
 - `BACKLOG.md`, `NEXT-SESSION.md` and `RELEASE-*.md` are local working notes,
   gitignored on purpose. Keep them local; put durable decisions in `docs/`.
 - `fujimm-technical-documentation.pdf` is generated and gitignored.

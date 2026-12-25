@@ -221,8 +221,8 @@ final class NotificationTests: XCTestCase {
     func testABackedUpOneFileCardIsSingular() throws {
         let notice = try XCTUnwrap(Notice(.cardInserted(name: "Untitled", volumeUUID: uuid, state: .backedUp(files: 1))))
         XCTAssertEqual(notice.body, "Untitled · Backed up · the file is in the backup folder")
-        XCTAssertEqual(card(uuid: uuid, state: .backedUp(files: 1)).coverageSubtitle, "The file is in the backup folder")
-        XCTAssertEqual(card(uuid: uuid, state: .backedUp(files: 2)).coverageSubtitle, "All 2 files are in the backup folder")
+        XCTAssertEqual(card(uuid: uuid, state: .backedUp(files: 1)).caption(.folder), "The file is in the backup folder")
+        XCTAssertEqual(card(uuid: uuid, state: .backedUp(files: 2)).caption(.folder), "All 2 files are in the backup folder")
     }
 
     func testAnEmptyCardSaysSo() throws {

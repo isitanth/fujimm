@@ -16,7 +16,21 @@ The CLI stays the product. The app makes it usable without a terminal:
 - **Stay in step with the terminal**: every action is a fujimm invocation, so
   anything the panel does can be done (and scripted) with the CLI.
 
-## Status: 11 December 2026
+## Status: 25 December 2026
+
+**The two-zone panel is written and has not run on a Mac yet.** It was written
+away from one: its logic ran under the Swift 6.4.2 compiler on Linux, with the
+views type-checked against stand-ins for SwiftUI and AppKit. So the tests below
+passed there and have to pass here, and nothing of what the window server does
+has been seen.
+
+| | |
+|---|---|
+| Ran, on Linux | `GlassMenuKitTests` (geometry of the zones, place and height of the window, what a press lands on), the tests of `FujimmBarTests` that need neither DiskArbitration, ServiceManagement nor the glyph, and the CLI's whole suite (60 tests, with its EXIF and QuickTime readers left out). |
+| To run on a Mac | `swift build` and `swift test` in both packages; `--snapshot` and `--window-snapshot`, and look at them. |
+| To look at | The real glass, light and dark, over a bright wallpaper. A tile travelling between the zones, and three in a row. The panel closing on a second press, on a press on another item, on another app, on Escape. The item lit exactly as long as the panel is open. The icon, compiled by `actool`. |
+
+### 1.2.0, 11 December 2026
 
 | | |
 |---|---|
@@ -66,13 +80,10 @@ only as each entry says.
 - **The removable-volume prompt.** It is not in the TCC log for this build, and
   whether it appeared is not known. Decision 7's note is unchanged.
 
-Known and not fixed, found by the phase 2 review (older than phase 2): the
-app reads a card as backed up from the summary's `planned`, `renamed` and
-`unreadable`, and ignores `unknownExtensions`. A file of a type fujimm does
-not recognise is never copied without `--other`, and the CLI's eject gate
-counts it as left behind; the panel does not, so it shows such a card as
-"Backed up" and its Eject skips the alert. Deciding how the panel should
-show files fujimm will not copy is a design question for the author.
+Found by the phase 2 review and fixed on 25 December: the app ignored
+`unknownExtensions`, so a card that held files fujimm does not copy read as
+"Backed up" and its Eject skipped the alert. See "Two zones", "100 % means the
+card can be formatted".
 
 ### Checked with a real card, 7 December 2026
 
@@ -213,7 +224,8 @@ the root still builds the CLI only, with no SwiftUI and no newer toolchain.
 **4. Unmount and eject are different actions.**
 Unmount leaves the card in the reader and re-mountable from the panel. Eject
 releases the device; with the built-in SD slot, mounting again means
-re-inserting the card. The panel offers both.
+re-inserting the card. The panel offers both: Unmount on what is mounted, Eject
+on what is not, and Eject in a right click everywhere.
 
 **5. "Backed up" means what fujimm's skip rule means.**
 A file counts as backed up when a file of the same size sits at the path
@@ -226,8 +238,10 @@ worth knowing:
 
 **6. Ejecting a card that is not fully backed up asks first.**
 Same reasoning as the CLI's eject gate: eject is the step right before
-formatting in camera. "Eject after a clean import" passes `--eject`, so the
-CLI's own gate decides.
+formatting in camera. Files fujimm does not copy and folders it could not read
+count, as they do for the gate, and a card that is already unmounted is asked
+about too, from what its last check said (`EjectQuestion`). "Eject after a clean
+import" passes `--eject`, so the CLI's own gate decides.
 
 **7. Distribution outside the Mac App Store, ad-hoc signed, not notarized.**
 *Revised 7 December 2026.* The App Sandbox would block running an external
@@ -261,10 +275,13 @@ What that costs, written down so it is not rediscovered as a bug:
 Reading a card triggers the macOS prompt for access to removable volumes,
 attributed to the app.
 
-**8. Toolchain.**
-Swift 6 language mode, macOS 14 minimum (Observation, `openSettings`),
-Liquid Glass (`glassEffect`) on macOS 26 and later, translucent material
-before that.
+**8. Toolchain: macOS 27 and nothing older.**
+*Revised 25 December 2026.* Swift 6 language mode, tools 6.4 (Xcode 27). The
+panel is opened by an API of that release, and the menu bar draws its items in
+its own process from that release on, so an older system would need another
+lifecycle as well as another look. One minimum means one of each: no
+`#if compiler`, no `#available`, nothing that only runs on machines nobody here
+has. The CLI keeps macOS 13.
 
 ## CLI contract
 
@@ -346,91 +363,132 @@ with a frozen progress bar. `swift run FujimmBar --probe --live` prints each
 day's state, which is the quickest way to see whether the fujimm it found is
 new enough: against 1.1.1 every day reads "Not checked".
 
-## Final design (4 December 2026)
+### Added after 1.2.0 (additive: schemaVersion stays 1)
 
-Chosen from five candidates (still in commit `25716b8` if one is needed
-again): **E · Volumes** as the base, with two pieces of **A · Weather**, the
-swipeable strip of shooting days and the folding list of other volumes.
+`nothing-to-import` also carries `unreadable` and `unknownExtensions`, with the
+meaning they have in the summary. A card that holds only files fujimm does not
+copy gives that document, and without them it was indistinguishable from an
+empty card, which the panel ejects without a question. A binary that does not
+write them reads as before.
+
+## Two zones (25 December 2026)
+
+What is mounted is above, what is not is below. Every volume, whatever kind it
+is, is in the zone its own state puts it in, and travels to the other when
+that state changes.
 
 ```
 ┌──────────────────────────────────────────┐
-│ Volumes                              (↻) │  where the backup goes, free space
-│ Backup on Samsung T7 · 612 GB free       │
-│ ╭──────────────────────────────────────╮ │
-│ │ ▣ Untitled                       (⏏) │ │  card platter
-│ │   Fujifilm card · 22 GB of 128 GB    │ │
-│ │ ▬▬▬▬▬────────────────────────────    │ │  capacity
-│ │ (◐ Partly backed up) 41 %  (↓ Back up)│ │  state + its one action
-│ │ 101 of 245 files saved · 13 GB to copy│ │  (import: progress bar + file, rate, ETA)
-│ │ ──────────────────────────────────── │ │
-│ │ 19 juil. 27 juil. 3 août 4 août 5 août│ │  days, five per page, swipe
-│ │    ✓        ✓       ✓      ◐      ◌  │ │  right-click a day: back up that day
-│ │  3,1 GB  142 MB   3 GB  2,7 GB  12 GB │ │
-│ │              ‹ • ● ›                 │ │
-│ ╰──────────────────────────────────────╯ │
-│ Other volumes                          ˅ │
-│ ▤ Samsung T7                         (⏏) │  same anatomy, one line shorter
-│   Backup disk · 388 GB of 1 TB           │
-│ ▤ NO NAME                       (Mount)  │
-│   Not mounted · 64 GB                    │
-│ ──────────────────────────────────────── │
-│ Open backup folder                    ⌘O │
-│ Settings…                             ⌘, │
-│ Quit                                  ⌘Q │
+│ Mounted                          (↻) (…) │  one Liquid Glass surface
+│  ▣ Untitled                   (Unmount)  │
+│    Fujifilm card · 22 of 128 GB          │
+│    41 % saved                 13 GB left │  a mounted card unfolds
+│    ▬▬▬▬▬▬▬───────────────      (Back up) │  (import: accent bar, Stop)
+│    144 files to copy to Samsung T7       │  (import: file, rate; or why not)
+│    ───────────────────────────────────   │
+│    19 Jul  27 Jul  3 Aug   4 Aug   5 Aug │  days, five per page, swipe;
+│      ✓       ✓       ✓       ◐       ◌   │  right-click a day: that day
+│   3.1 GB  142 MB  3 GB   2.7 GB  12 GB   │
+│  ▤ Samsung T7                 (Unmount)  │  any other volume is one row
+│    Backup disk · 612 GB free             │
+└──────────────────────────────────────────┘
+┌──────────────────────────────────────────┐  8 pt apart
+│ Not mounted                              │
+│  ▢ NO NAME                    (Mount) ⏏  │  outline glyph, Eject here
+│    Card · 98 % saved                     │  what was last known of it
 └──────────────────────────────────────────┘
 ```
 
-What was harmonised, and why:
+**The rules behind it**
 
-- **One row anatomy for every volume.** Glyph in a 26 pt column, name over
-  one line of detail, action on the right. In candidate A the other volumes
-  had the glyph on the right and the size in a value column; they now read
-  exactly like the card, so the eye scans one column of names.
-- **One shape language for actions.** A glyph-only action is a glass circle
-  (eject, refresh); a word is a glass capsule (Back up, Stop, Mount). The
-  only filled, coloured control is the one that starts a backup.
-- **Grouping by surface, not by lines.** The card and everything about it
-  (capacity, state, progress, days) sit on one platter; hairlines inside the
-  panel were removed where an edge already separates. One divider remains,
-  above the commands.
-- **Colour means state, everywhere.** Green backed up, yellow partly,
-  orange not yet, cyan in progress, the same in the chip, the days and the
-  menu bar. Salmon is reserved for section headers.
-- **Clear glass, like the Weather panel.** The panel is plain Liquid Glass,
-  untinted, in the dark appearance whatever the system's, so the desktop
-  shows through blurred and white text stays readable over any wallpaper.
-  Buttons are interactive glass on macOS 26 and later. (Until 7 December
-  2026 the card was tinted black at 42 %; that tint, stacked on the menu bar
-  window's own glass, is what made the panel read as grey and opaque.)
-- **One surface, 18 pt corners, not a `MenuBarExtra`.** A `MenuBarExtra`
-  window paints a glass of its own, in corners macOS fixes at about 7 pt on
-  27.2.1 (measured off a capture of the open panel), and no public API
-  changes either: `containerBackground(_:for: .window)` and
-  `presentationCornerRadius` are both ignored there, and the one known
-  workaround swizzles a private AppKit method. `MenuBarPanel` (GlassMenuKit)
-  opens a borderless, transparent panel from its own status item instead, so
-  the content's `glassEffect` is the only surface. Its 18 pt corners follow
-  Apple's concentricity rule: the 12 pt platter sits 6 pt inside them. The
-  same shape is set as the container shape, so the card's
-  `ConcentricRectangle` resolves to it. The window has no window-server
-  shadow (that one is shaped from the rectangle and outlines it); the glass
-  casts its own into a transparent margin around it. Previews and snapshots
-  keep the 16 pt floating card on simulated glass.
-- **Safety is visible.** Eject is dimmed on the card and on the backup disk
-  while an import runs; ejecting a card that is not fully backed up still
-  asks first.
-- **Per-day backup is one right-click away** on a day in the strip
-  (`fujimm --since D --until D`), without adding a control to the strip.
+- **State places, kind does not.** The zone answers "can I read it now?" for a
+  card, a disk or a stick alike, so the action follows: Unmount above, Mount
+  below, each leading to the other zone. Eject is below, where it finishes
+  the job, and in a right click everywhere.
+- **A tile moves when macOS says so**, not when the button is pressed. Until
+  then it stays put with a spinner (`BarStore.pending`); if the answer is no,
+  it stays put and says why (`BarStore.problems`: "Not unmounted: in use by
+  Photos"). Nothing on screen is ever ahead of the disk.
+- **One thing unfolds.** Only a mounted camera card has a backup to talk
+  about, so only that tile is tall. Unmounted, it folds to one line and keeps
+  its percentage. With more than two cards mounted the days are folded away,
+  so that the panel fits a laptop's screen.
+- **100 % means the card can be formatted.** The percentage counts every file
+  on the card, the ones fujimm does not copy included, and is rounded down.
+  A card whose only missing files are of a type fujimm does not copy is a
+  state of its own (`BackupState.backedUpExcept`): orange, "3 files left out",
+  the types named, never the tick in the menu bar, and a question before
+  Eject.
+- **Without the backup disk, nothing is judged.** When the destination is on a
+  volume that is not mounted, the cards keep what was known of them, Back up is
+  disabled and the caption says "Samsung T7 is not mounted". Compared with a
+  folder that is not there, every card would read 0 %.
+- **Commands are behind one button** (…): backup folder ⌘O, settings ⌘, and
+  quit ⌘Q. Their shortcuts work whenever the panel is open.
 
-How it was checked: `--snapshot` renders every state on simulated glass
-(the wallpaper blurred and tinted in plain SwiftUI, since `ImageRenderer`
-cannot draw real glass); `--window-snapshot` renders through a real AppKit
-window, which is where the scroll-view pager is exercised (with glass off:
-glass layers defeat `cacheDisplay`). The real Liquid Glass panel is checked
-on screen with `GLASSMENU_OPEN_PANEL=1 swift run FujimmBar`, which opens it
-at launch so `screencapture -l <window>` can capture it (put a window of
-your own behind it to judge the transparency without capturing anything
-else). Not checked that way: the swipe gesture and the dismissal by hand.
+**Glass**
+
+- Two surfaces, and nothing else is glass. Apple keeps Liquid Glass for the
+  layer that floats, and asks for fills and vibrancy on top of it, not more
+  glass (HIG, Materials; WWDC25, "Meet Liquid Glass"). Before this,
+  `glassEffect` was called from six places, buttons included. In the kit,
+  `GlassSurface` is now the only one; buttons are `PanelButtonStyle`, on the
+  system's fills.
+- Glass goes *behind* the content. Wrapped around it, it recolours the green
+  and the orange that say what state a card is in.
+- The panel follows the system's appearance, light or dark, and the user's
+  glass setting: untinted, no forced dark. Text is primary or secondary only;
+  state colours are on bars and symbols, and every one of them is also said
+  in words.
+- 22 pt corners, tiles 6 pt in with 16 pt corners: concentric.
+
+**Motion** (`PanelMotion`, all of it in one place)
+
+- `ZoneBoard` keeps each volume as one view for as long as it is listed, and
+  one layout places everything, so a move is a view going from one place to
+  another: a spring of 0.55 s with a bounce of 0.2, which can be retargeted at
+  any moment. The two surfaces resize on the same spring.
+- On its way a tile is a drop of the same glass with a frosted face, over the
+  tiles it crosses. The container's spacing is just under the gap, so the
+  surfaces are two at rest and flow together only where a tile bridges them.
+- Reduce Motion: a short crossfade, nothing crosses the panel.
+- Only what changes while the panel is open moves. What changed while it was
+  closed is simply how it opens (`EnvironmentValues.isPanelOpen`).
+- The window grows at once and shrinks a second later, or it would cut the
+  surfaces still on their way (`PanelPlacement.height`).
+
+**Opening and closing** (`MenuBarPanel`)
+
+- macOS 27's expanded interface session (`NSStatusItem.expandedInterfaceDelegate`)
+  opens the panel: the menu bar, which now draws the items itself, lights the
+  item and ends the session when another item is pressed. Before this the panel
+  used the button's action and `highlight(_:)`. With the item drawn outside the
+  app, a second press on it can arrive first as a press elsewhere, which closes
+  the panel, and then as the action, which opens it again.
+- What the menu bar leaves to the app is what happens elsewhere: a press in
+  another window, another app coming forward, Escape, a change of screens.
+  Those close the panel and cancel the session, or the item would stay lit.
+- Only the menu bar can begin a session. Opened from a notification, the panel
+  has none and the item is not lit; everything else is the same.
+
+**Accessibility.** Each tile is a container named after its volume; the actions
+say which volume they are about; a move is announced ("Untitled mounted"); a day
+reads as one phrase; the figures are read once, not the bar beside them. Buttons
+gain a border under Increase Contrast.
+
+**What it replaced.** The design of 4 December (one dark glass card: header, card
+platter with capacity and state chips, folding "Other volumes", three command
+rows), itself chosen from five candidates (commit `25716b8`). What it kept from
+there: the strip of days, one row anatomy for every volume, one right click to
+back up a single day.
+
+How it is checked: `--snapshot` renders every state in light and dark on
+simulated glass (`ImageRenderer` cannot draw the real one); `--window-snapshot`
+goes through a real AppKit window, which is where the pager is exercised. The
+real panel is checked on screen with `GLASSMENU_OPEN_PANEL=1 swift run
+FujimmBar`, which opens it at launch so that `screencapture -l <window>` can
+capture it. The geometry, the dismissal rules, the store and every word are
+covered by `GlassMenuKitTests` and `FujimmBarTests`.
 
 ## Menu bar glyph (15 December 2026)
 
@@ -496,7 +554,7 @@ or in full when it lies outside, quoted for the shell.
 | `GlyphState`, `GlyphSummary` (`Glyph/GlyphState.swift`) | The nine states, and the one the glyph shows, derived from the store. |
 | `GlyphEvent`, `GlyphPlan` (same file) | The brief's event table, and what a run of changes draws. |
 | `GlyphOutcomes` (`Store/Events.swift`) | What the glyph keeps of how an import ended. |
-| `KnownVolumes`, `VolumeRole` (`Store/KnownVolumes.swift`) | Which volumes fujimm listed as cards the last time they were mounted: what "Other volumes" and the glyph call a card waiting to be mounted. |
+| `KnownVolumes`, `VolumeRole` (`Store/KnownVolumes.swift`) | Which volumes fujimm listed as cards the last time they were mounted: what the panel and the glyph call a card waiting to be mounted, and what fujimm last said of it. |
 | `GlyphDirector` (`Glyph/GlyphDirector.swift`) | The timing rules, Reduce Motion, visibility, the description. Its clock is injected, so the rules are unit-tested without waiting. |
 | `MenuBarGlyph`, `GlyphRenderer` (`Glyph/MenuBarGlyph.swift`) | Follows the store, Reduce Motion and the item's visibility; draws the director's commands with `StatusItemPlayer` into `MenuBarPanel.setImage`. |
 | `StatusItemPlayer`, `MenuBarPanel` (GlassMenuKit) | Frames on the item, one clock only while something moves; the item's label, tooltip and visibility, and whether the panel is open. No fujimm types. |
@@ -511,13 +569,13 @@ and an import's end is its `ImportOutcome`.
 | State | From |
 |---|---|
 | `no-card` | No card, and no device waiting to be mounted that could be one |
-| `not-mounted` | A device in "Other volumes" that the panel calls a card not mounted; or, with no card at all, one it cannot tell from a card (below) |
+| `not-mounted` | A device under "Not mounted" that the panel calls a card; or, with no card at all, one it cannot tell from a card (below) |
 | `checking` | `BackupState.checking` or `.unknown` |
 | `to-back-up` | `.notBackedUp` or `.partial`; also right after a Stop |
 | `copying` | `.importing`, at the byte fraction rounded down to a 10 % step, so 100 % shows only when the copy is complete |
-| `copied` | `.backedUp`; also right after an import that exited 0 |
+| `copied` | `.backedUp`; also right after an import that exited 0 and left nothing behind |
 | `empty` | `.empty` |
-| `incomplete` | The last import exited 3, or 130 without a Stop from the panel |
+| `incomplete` | The last import exited 3, or 130 without a Stop from the panel; or `.backedUpExcept`: everything fujimm copies is saved and the card also holds files it does not |
 | `error` | The last import failed (exit 2, fujimm missing, unreadable output), or `.failed` (the dry run failed) |
 
 One card shows its own state. Several show the most urgent, in the brief's
@@ -530,21 +588,21 @@ diskutil gives its bus and its size, and whether it holds a DCIM folder is
 fujimm's to read once it is mounted. So the app remembers, for each volume
 still attached (by DiskArbitration's volume UUID when it has one, by its BSD
 identifier otherwise, as in demo mode), whether fujimm listed it the last
-time it was mounted (`KnownVolumes`), and each device "Other volumes" offers
+time it was mounted (`KnownVolumes`), and each device the panel offers
 to mount is one of three things:
 
 - **A card**: fujimm listed it the last time it was mounted (a card the user
   unmounted from the panel), or the app has not seen it mounted and it sits
-  in an SD slot (bus "Secure Digital": the built-in reader). The panel says
-  "Card not mounted" under it and shows the SD card symbol; the glyph counts
-  it like any card, so it can show `not-mounted` over a `copied` card, and
-  two of them turn the event animations off (MR13).
+  in an SD slot (bus "Secure Digital": the built-in reader). The panel calls
+  it a card ("Card · 41 % saved") and shows the SD card symbol; the glyph
+  counts it like any card, so it can show `not-mounted` over a `copied` card,
+  and two of them turn the event animations off (MR13).
 - **Not a card**: it was mounted and fujimm did not list it (the backup
-  disk, unmounted). The panel says "Not mounted"; the glyph ignores it.
+  disk, unmounted). The glyph ignores it.
 - **Unknown**: not in an SD slot (on USB, say) and never seen mounted, such
   as a disk that was already unmounted when the app started. A card in a USB reader and a
-  backup disk look the same until they mount. The panel says "Not mounted".
-  The glyph shows `not-mounted` for it only when there is no card at all
+  backup disk look the same until they mount: the panel gives its bus and its
+  size and no more. The glyph shows `not-mounted` for it only when there is no card at all
   (with nothing better to say, it says what the panel offers: Mount), and
   as one card however many there are. Next to a card, mounted or waiting,
   it counts for nothing: it never pins the glyph to `not-mounted` over a
@@ -562,7 +620,8 @@ BarStore remembers how the last import on each card ended, by volume UUID
 (live mode) or card path (`GlyphOutcomes`):
 
 - **The glyph follows the exit code at once** when an import ends: exit 0
-  is `copied`, exit 3 and an interruption from outside are `incomplete`, a
+  is `copied` (`incomplete` when its summary lists files fujimm does not
+  copy), exit 3 and an interruption from outside are `incomplete`, a
   failure is `error`, a Stop is `to-back-up`. BarStore puts the card in
   `checking` for the dry run that follows; the kept outcome hides it, so the
   glyph **never replays `checking` after an import** (MR12).
@@ -760,12 +819,11 @@ the ship line marked:
    and the catalog means moving the strings already gathered in
    `Presentation.swift`. 1.2.0 ships in English, with no automatic import.
 
-Still missing and nobody's code: an app icon. `bundle-app.sh` already picks up
-`App/Resources/AppIcon.icns` when it exists and ships the generic icon when it
-does not, so adding one later is a drop-in.
-
-The CI job building `App/` on a `macos-26` runner is already in
-`.github/workflows/ci.yml`.
+**After 1.2.0: the two-zone panel, macOS 27 and the icon.** Written on 25
+December 2026; what is left is in "Status". The icon is
+`App/Resources/AppIcon.icon`, compiled by `bundle-app.sh` with `actool`; its
+drawing, the wordmark and the lockups are in [`design/identity`](../design/identity).
+CI builds and tests `App/` on an `xcode-27` runner.
 
 **Phase 3 (optional, not in the final design): preview.**
 - Thumbnails of the latest shots, through ImageIO
@@ -801,6 +859,18 @@ The CI job building `App/` on a `macos-26` runner is already in
 9. **Phase 2 is one build.** Everything up to the live test through the panel,
    with automatic import and the French localisation explicitly droppable, so
    a long session still ends in something installable.
+
+On 25 December 2026, for the version after 1.2.0:
+
+10. **Two zones, mounted above and not mounted below**, and volumes that travel
+    between them, whatever kind they are.
+11. **The panel follows the system's appearance.** Supersedes "dark whatever the
+    system's".
+12. **macOS 27 is the app's minimum** (decision 8 above).
+13. **Files fujimm does not copy are a state of their own**, with the question
+    before Eject. The app does not offer `--other`.
+14. **The existing identity is finished, not replaced**: the "carte" icon with a
+    slider that reads at 32 px, and the "Rhythm" wordmark set a little tighter.
 
 ## Running the mockup
 

@@ -112,7 +112,7 @@ struct InsertionTracker: Sendable {
     static func isSettled(_ state: BackupState) -> Bool {
         switch state {
         case .checking, .importing, .unknown: false
-        case .empty, .notBackedUp, .partial, .backedUp, .failed: true
+        case .empty, .notBackedUp, .partial, .backedUp, .backedUpExcept, .failed: true
         }
     }
 }
@@ -121,8 +121,10 @@ struct InsertionTracker: Sendable {
 /// (research/motion.md, MR12). Keyed by `CardItem.glyphKey`.
 ///
 /// - The glyph follows the exit code as soon as an import ends: finished is
-///   `copied`, incomplete and interrupted are `incomplete`, failed is
-///   `error`, and a Stop is `toBackUp`, the card's own state after one.
+///   `copied`, or `incomplete` when the run says it left files behind that
+///   fujimm does not copy, incomplete and interrupted are `incomplete`,
+///   failed is `error`, and a Stop is `toBackUp`, the card's own state after
+///   one.
 ///   BarStore puts the card in `checking` for the dry run that follows; the
 ///   kept outcome hides that, so the glyph never replays `checking` after an
 ///   import.
@@ -161,8 +163,9 @@ struct GlyphOutcomes: Hashable, Sendable {
     ///   until the panel is opened once more, for something already seen.
     mutating func importEnded(_ outcome: ImportOutcome, card key: String, seen: Bool = false) {
         switch outcome {
-        case .finished:
-            entries[key] = Entry(state: .copied, isSticky: false)
+        case .finished(let summary):
+            let isAll = Leftovers(report: summary).isEmpty
+            entries[key] = Entry(state: isAll ? .copied : .incomplete, isSticky: false)
         case .stopped:
             entries[key] = Entry(state: .toBackUp, isSticky: false)
         case .incomplete, .interrupted:

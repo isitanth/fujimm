@@ -48,140 +48,6 @@ public struct RingGauge<Center: View>: View {
     }
 }
 
-/// A full-width capsule button for the one action that matters right now.
-/// Tinted Liquid Glass on macOS 26 and later, a solid capsule before.
-public struct PrimaryActionButton: View {
-    public enum Prominence: Sendable {
-        case primary
-        case secondary
-    }
-
-    @Environment(\.glassMenuTheme) private var theme
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.isPanelSnapshot) private var isSnapshot
-    @State private var isHovering = false
-    private let title: String
-    private let icon: PanelIcon
-    private let tint: Color
-    private let prominence: Prominence
-    private let insetsHorizontally: Bool
-    private let action: () -> Void
-
-    /// `insetsHorizontally: false` when placing several buttons in an HStack
-    /// that already has the panel margins.
-    public init(
-        _ title: String,
-        icon: PanelIcon = .none,
-        tint: Color = .accentColor,
-        prominence: Prominence = .primary,
-        insetsHorizontally: Bool = true,
-        action: @escaping () -> Void
-    ) {
-        self.title = title
-        self.icon = icon
-        self.tint = tint
-        self.prominence = prominence
-        self.insetsHorizontally = insetsHorizontally
-        self.action = action
-    }
-
-    public var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                PanelIconView(icon, size: 13)
-                Text(title)
-                    .font(.system(size: 13, weight: .semibold))
-                    .lineLimit(1)
-            }
-            .foregroundStyle(prominence == .primary ? Color.white : Color.primary)
-            .frame(maxWidth: .infinity)
-            .frame(height: 32)
-            .background { background }
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovering = $0 }
-        .opacity(isEnabled ? 1 : 0.45)
-        .padding(.horizontal, insetsHorizontally ? theme.horizontalPadding : 0)
-    }
-
-    @ViewBuilder
-    private var background: some View {
-        let fill = prominence == .primary
-            ? tint.opacity(isHovering ? 1 : 0.88)
-            : Color.primary.opacity(isHovering ? 0.18 : 0.11)
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *), !isSnapshot, theme.usesLiquidGlass, prominence == .primary {
-            Capsule()
-                .fill(Color.clear)
-                .glassEffect(.regular.tint(tint).interactive(), in: Capsule())
-        } else {
-            Capsule().fill(fill)
-        }
-        #else
-        Capsule().fill(fill)
-        #endif
-    }
-}
-
-/// A small capsule button that fits inside a row: "Mount", "Back up".
-public struct PillButton: View {
-    @Environment(\.glassMenuTheme) private var theme
-    @Environment(\.isPanelSnapshot) private var isSnapshot
-    @Environment(\.isEnabled) private var isEnabled
-    @State private var isHovering = false
-    private let title: String
-    private let icon: PanelIcon
-    private let tint: Color?
-    private let action: () -> Void
-
-    public init(_ title: String, icon: PanelIcon = .none, tint: Color? = nil, action: @escaping () -> Void) {
-        self.title = title
-        self.icon = icon
-        self.tint = tint
-        self.action = action
-    }
-
-    public var body: some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                PanelIconView(icon, size: 10)
-                Text(title)
-                    .font(.system(size: 11, weight: .semibold))
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 10)
-            .frame(height: 24)
-            .foregroundStyle(tint == nil ? Color.primary : Color.white)
-            .background { background }
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovering = $0 }
-        .opacity(isEnabled ? 1 : 0.4)
-    }
-
-    /// Interactive Liquid Glass on macOS 26+ (tinted when `tint` is set), a
-    /// plain capsule before and in snapshots.
-    @ViewBuilder
-    private var background: some View {
-        let fill = tint.map { $0.opacity(isHovering ? 1 : 0.85) } ?? Color.primary.opacity(isHovering ? 0.22 : 0.12)
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *), theme.usesLiquidGlass, !isSnapshot {
-            if let tint {
-                Capsule().fill(Color.clear).glassEffect(.regular.tint(tint).interactive(), in: Capsule())
-            } else {
-                Capsule().fill(Color.clear).glassEffect(.regular.interactive(), in: Capsule())
-            }
-        } else {
-            Capsule().fill(fill)
-        }
-        #else
-        Capsule().fill(fill)
-        #endif
-    }
-}
-
 /// A tinted status capsule: icon and a few words.
 public struct StatusChip: View {
     private let icon: PanelIcon
@@ -261,5 +127,49 @@ public struct CompactHeader: View {
         }
         .padding(.horizontal, theme.horizontalPadding)
         .padding(.vertical, 2)
+    }
+}
+
+/// How far something has got: a thin bar in the colour of its state. VoiceOver
+/// does not stop on it, since the figure beside it says the same thing.
+public struct PanelProgressBar: View {
+    private let value: Double
+    private let tint: Color
+    private let height: CGFloat = 6
+
+    public init(value: Double, tint: Color) {
+        self.value = value
+        self.tint = tint
+    }
+
+    public var body: some View {
+        Capsule()
+            .fill(FillShapeStyle().secondary)
+            .overlay(alignment: .leading) {
+                GeometryReader { proxy in
+                    Rectangle()
+                        .fill(tint)
+                        .frame(width: proxy.size.width * min(max(value, 0), 1))
+                }
+            }
+            .clipShape(Capsule())
+            .frame(height: height)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The system's small spinner. `ImageRenderer` cannot draw it: a snapshot
+/// shows a still symbol in its place.
+public struct PanelSpinner: View {
+    @Environment(\.isPanelSnapshot) private var isSnapshot
+
+    public init() {}
+
+    public var body: some View {
+        if isSnapshot {
+            PanelIconView(.symbol("progress.indicator"), size: 14)
+        } else {
+            ProgressView().controlSize(.small)
+        }
     }
 }

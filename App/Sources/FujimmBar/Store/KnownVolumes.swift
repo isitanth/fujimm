@@ -14,8 +14,9 @@ enum VolumeRole: Hashable, Sendable {
 }
 
 /// Which volumes fujimm listed as cards the last time the app saw them
-/// mounted, so that a card the user unmounts from the panel is still a card
-/// in "Other volumes", and an unmounted backup disk is still not one.
+/// mounted, and what it said of them, so that a card the user unmounts from
+/// the panel is still a card there, as much backed up as it was, and an
+/// unmounted backup disk is still not one.
 ///
 /// A mounted volume is a card when `fujimm --list` lists it. A volume that
 /// is not mounted cannot be asked: diskutil knows its bus and its size, and
@@ -37,6 +38,8 @@ enum VolumeRole: Hashable, Sendable {
 struct KnownVolumes: Hashable, Sendable {
     /// Volume key to whether fujimm listed it when it was last mounted.
     private(set) var listedAsCard: [String: Bool] = [:]
+    /// Volume key to the card as it was the last time it was seen mounted.
+    private(set) var lastSeen: [String: CardItem] = [:]
 
     /// After every successful refresh.
     /// - Parameters:
@@ -50,15 +53,36 @@ struct KnownVolumes: Hashable, Sendable {
         }
         let attached = Set(devices.flatMap(Self.keys(of:)))
         listedAsCard = listedAsCard.filter { attached.contains($0.key) }
+        lastSeen = lastSeen.filter { attached.contains($0.key) }
+    }
+
+    /// Before a refresh replaces the panel's cards: the ones it had, with what
+    /// their last dry run said.
+    mutating func remember(_ cards: [CardItem]) {
+        for card in cards {
+            guard let device = card.device else { continue }
+            for key in Self.keys(of: device) { lastSeen[key] = card }
+        }
+    }
+
+    /// The card on that volume as it was the last time fujimm listed it, nil
+    /// when it has not since the volume was attached.
+    func lastCard(on device: RemovableDevice) -> CardItem? {
+        lastSeen[Self.key(of: device)]
     }
 
     func role(of device: RemovableDevice) -> VolumeRole {
-        let key = device.volumeUUID.map { "uuid:" + $0 } ?? "bsd:" + device.identifier
-        if let listed = listedAsCard[key] { return listed ? .card : .notACard }
+        if let listed = listedAsCard[Self.key(of: device)] { return listed ? .card : .notACard }
         if device.isInSDSlot { return .card }
         return device.isMounted ? .notACard : .unknown
     }
 
+    /// What a volume is looked up under.
+    private static func key(of device: RemovableDevice) -> String {
+        device.volumeUUID.map { "uuid:" + $0 } ?? "bsd:" + device.identifier
+    }
+
+    /// What it is recorded under.
     private static func keys(of device: RemovableDevice) -> [String] {
         ["bsd:" + device.identifier] + (device.volumeUUID.map { ["uuid:" + $0] } ?? [])
     }
