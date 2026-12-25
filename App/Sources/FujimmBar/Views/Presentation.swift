@@ -399,3 +399,45 @@ struct Notice: Hashable, Sendable {
         s.prefix(1).uppercased() + s.dropFirst()
     }
 }
+
+// MARK: - Menu bar glyph
+
+extension GlyphSummary {
+    /// The status item's accessibility label and tooltip: one per state,
+    /// set when the glyph changes, never per frame (research/motion.md,
+    /// MR17). Never "button" or "icon": VoiceOver says what the item is.
+    /// "fujimm, no card", "fujimm, importing, 40 percent",
+    /// "fujimm, 2 cards, importing, 40 percent".
+    var accessibilityDescription: String {
+        guard count > 1 else { return "fujimm, " + phrase(withCard: true) }
+        return "fujimm, \(count) cards, " + phrase(withCard: false)
+    }
+
+    /// What the state says, in the panel's words. With several cards the
+    /// count says which cards are meant, so "card" is dropped.
+    private func phrase(withCard: Bool) -> String {
+        let card = withCard ? "card " : ""
+        switch state {
+        case .noCard:
+            return "no card"
+        case .notMounted:
+            // The stand-in may not be a card: "Other volumes" says "Not
+            // mounted" under it, not "Card not mounted".
+            return (withCard ? (detail == .standIn ? "volume " : "card ") : "") + "not mounted"
+        case .checking:
+            return withCard ? "checking card" : "checking"
+        case .toBackUp:
+            return card + (detail == .partlyBackedUp ? "partly backed up" : "not backed up")
+        case .copying(let step):
+            return "importing, \(min(max(step, 0), 10) * 10) percent"
+        case .copied:
+            return card + "backed up"
+        case .empty:
+            return withCard ? "nothing to import on the card" : "nothing to import"
+        case .incomplete:
+            return "import incomplete"
+        case .error:
+            return detail == .checkFailed ? card + "could not be checked" : "import failed"
+        }
+    }
+}

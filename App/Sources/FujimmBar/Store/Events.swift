@@ -1,8 +1,9 @@
 import Foundation
 
 // What the app tells the user about outside the panel, as values: which
-// event happened (BarEvent), how an import ended (ImportOutcome), and which
-// cards count as just inserted (InsertionTracker). Pure, so all of it is
+// event happened (BarEvent), how an import ended (ImportOutcome), which
+// cards count as just inserted (InsertionTracker), and what the menu bar
+// glyph keeps of an import's end (GlyphOutcomes). Pure, so all of it is
 // unit-tested; Notice (Presentation.swift) turns an event into words, and
 // the notifier is the only part that touches UserNotifications.
 
@@ -112,6 +113,99 @@ struct InsertionTracker: Sendable {
         switch state {
         case .checking, .importing, .unknown: false
         case .empty, .notBackedUp, .partial, .backedUp, .failed: true
+        }
+    }
+}
+
+/// How the last import on each card ended, as the menu bar glyph keeps it
+/// (research/motion.md, MR12). Keyed by `CardItem.glyphKey`.
+///
+/// - The glyph follows the exit code as soon as an import ends: finished is
+///   `copied`, incomplete and interrupted are `incomplete`, failed is
+///   `error`, and a Stop is `toBackUp`, the card's own state after one.
+///   BarStore puts the card in `checking` for the dry run that follows; the
+///   kept outcome hides that, so the glyph never replays `checking` after an
+///   import.
+/// - `copied` and `toBackUp` give way as soon as that dry run has answered
+///   (`cardSettled`): the card's own state shows, without an animation if it
+///   disagrees (a single day copied on a card with other days left).
+/// - `incomplete` and `error` stay until the user has looked: the panel
+///   opens (`panelOpened`, after which they too give way to the next dry
+///   run), a new import starts on that card, or the card goes. An import
+///   that ends while the panel is open has been seen as it ended, so its
+///   outcome gives way to the next dry run like `copied` does.
+/// - A card goes when a refresh no longer lists it (`keep(only:attached:)`),
+///   not when DiskArbitration reports it gone (`cardLeft`): until the
+///   listing catches up the card is still on the glyph, and it leaves from
+///   the outcome it showed. A card that comes back before then starts
+///   afresh.
+struct GlyphOutcomes: Hashable, Sendable {
+    struct Entry: Hashable, Sendable {
+        var state: GlyphState
+        /// Kept beyond the dry run that follows the import.
+        var isSticky: Bool
+        /// DiskArbitration reported the volume gone; the card may still be
+        /// listed by a refresh that started before.
+        var hasLeft = false
+    }
+
+    private(set) var entries: [String: Entry] = [:]
+
+    func state(for key: String) -> GlyphState? {
+        entries[key]?.state
+    }
+
+    /// The import on that card ended.
+    /// - Parameter seen: the panel was open when it ended. Without that, a
+    ///   failure that ends under the user's eyes would stay on the glyph
+    ///   until the panel is opened once more, for something already seen.
+    mutating func importEnded(_ outcome: ImportOutcome, card key: String, seen: Bool = false) {
+        switch outcome {
+        case .finished:
+            entries[key] = Entry(state: .copied, isSticky: false)
+        case .stopped:
+            entries[key] = Entry(state: .toBackUp, isSticky: false)
+        case .incomplete, .interrupted:
+            entries[key] = Entry(state: .incomplete, isSticky: !seen)
+        case .failed:
+            entries[key] = Entry(state: .error, isSticky: !seen)
+        }
+    }
+
+    /// A new import starts on that card: its last outcome no longer applies.
+    mutating func importStarted(card key: String) {
+        entries[key] = nil
+    }
+
+    /// The panel opened: the user has seen what went wrong. Each kept
+    /// outcome now lasts until its card's next dry run answers, so the glyph
+    /// does not drop back to `checking` while that runs.
+    mutating func panelOpened() {
+        for key in entries.keys { entries[key]?.isSticky = false }
+    }
+
+    /// The card's dry run gave a state.
+    mutating func cardSettled(_ key: String) {
+        if entries[key]?.isSticky == false { entries[key] = nil }
+    }
+
+    /// DiskArbitration reported the card's volume gone (ejected or pulled
+    /// out). The outcome still shows while the card is listed, so the glyph
+    /// does not fall back to the card's dry run for the length of a refresh
+    /// and then play `eject` from there.
+    mutating func cardLeft(_ key: String) {
+        entries[key]?.hasLeft = true
+    }
+
+    /// After each refresh: only cards still listed keep an outcome, and a
+    /// card that left and is attached again lost its outcome as it left.
+    /// - Parameters:
+    ///   - keys: the cards the refresh listed.
+    ///   - attached: the volume UUIDs DiskArbitration has attached now; nil
+    ///     without a DiskWatcher, which reports no card leaving either.
+    mutating func keep(only keys: Set<String>, attached: Set<String>? = nil) {
+        entries = entries.filter { key, entry in
+            keys.contains(key) && !(entry.hasLeft && attached?.contains(key) == true)
         }
     }
 }

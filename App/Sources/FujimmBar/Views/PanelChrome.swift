@@ -62,7 +62,7 @@ struct VolumeRow: View {
 
     var body: some View {
         VolumeIdentity(
-            symbol: device.busProtocol == "Secure Digital" ? "sdcard" : "externaldrive.fill",
+            symbol: device.isInSDSlot || isCard ? "sdcard" : "externaldrive.fill",
             isMounted: device.isMounted,
             title: device.name,
             subtitle: subtitle
@@ -91,8 +91,13 @@ struct VolumeRow: View {
 
     private var isBackupDisk: Bool { store.isDestination(device) }
 
+    /// A camera card waiting to be mounted, as the menu bar glyph counts it.
+    private var isCard: Bool { store.role(of: device) == .card }
+
     private var subtitle: String {
-        guard device.isMounted else { return "Not mounted · \(Fmt.bytes(device.totalSize))" }
+        guard device.isMounted else {
+            return "\(isCard ? "Card not mounted" : "Not mounted") · \(Fmt.bytes(device.totalSize))"
+        }
         var parts: [String] = []
         parts.append(isBackupDisk ? "Backup disk" : (device.busProtocol ?? "External"))
         if let free = device.freeSpace {

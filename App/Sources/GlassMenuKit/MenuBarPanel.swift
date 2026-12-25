@@ -40,8 +40,28 @@ public final class MenuBarPanel: NSObject {
     private var monitors: [Any] = []
     private var observers: [NSObjectProtocol] = []
     private var workspaceObservers: [NSObjectProtocol] = []
-    private var symbol = (name: "circle", description: "")
-    private var isOpen = false
+    private var glyph = Glyph.symbol("circle")
+    private var glyphDescription = ""
+    /// The label and tooltip set on the button for an image glyph; nil
+    /// while a symbol describes itself.
+    private var buttonLabel: String?
+    /// Whether the panel is open: true from `open()` until `close()`, which
+    /// clears it before its 0.12 s fade-out starts. What it shows is in
+    /// front of the user right now.
+    public private(set) var isOpen = false
+    private var screensAsleep = false
+    private var sessionActive = true
+    private var itemWindowVisible = true
+    private var visibilityObservers: [NSObjectProtocol] = []
+
+    /// Whether the item can be seen at all: false while the displays sleep,
+    /// while the user's session is switched out, or while the item's window
+    /// is occluded (the menu bar hidden, in a full-screen space for
+    /// instance). An animated glyph should stop and show its still while it
+    /// is false: nobody sees the frames, and each one wakes the main thread.
+    public private(set) var isItemVisible = true
+    /// Called on the main actor each time `isItemVisible` changes.
+    public var onItemVisibilityChange: ((Bool) -> Void)?
 
     /// Transparent room around the glass for its own shadow. A window
     /// exactly the glass's size cuts that shadow off at its edges, which
@@ -82,8 +102,24 @@ public final class MenuBarPanel: NSObject {
 
     /// The menu bar glyph, an SF Symbol drawn as a template image.
     public func setSymbol(_ name: String, accessibilityDescription: String) {
-        symbol = (name, accessibilityDescription)
-        applySymbol()
+        glyph = .symbol(name)
+        glyphDescription = accessibilityDescription
+        applyGlyph()
+    }
+
+    /// The menu bar glyph, an image of 18 x 18 pt or less. Pass a template
+    /// image (`isTemplate`, black on transparent): the system then draws it
+    /// in the bar's own ink, light or dark, highlighted or not. The image is
+    /// not modified, so one image can serve as a frame many times.
+    ///
+    /// The description goes on the button, not the image, as its
+    /// accessibility label and its tooltip, and only when it changes: a
+    /// frame-by-frame caller (`StatusItemPlayer`) repeats the same
+    /// description, and VoiceOver hears one label per state, not per frame.
+    public func setImage(_ image: NSImage, accessibilityDescription: String) {
+        glyph = .image(image)
+        glyphDescription = accessibilityDescription
+        applyGlyph()
     }
 
     @objc public func toggle() {
@@ -149,7 +185,8 @@ public final class MenuBarPanel: NSObject {
         // On the press, as a menu does, not on the release.
         item.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
         statusItem = item
-        applySymbol()
+        applyGlyph()
+        watchVisibility()
 
         if ProcessInfo.processInfo.environment["GLASSMENU_OPEN_PANEL"] == "1" {
             Task { @MainActor in
@@ -159,11 +196,82 @@ public final class MenuBarPanel: NSObject {
         }
     }
 
-    private func applySymbol() {
+    private func applyGlyph() {
         guard let button = statusItem?.button else { return }
-        let image = NSImage(systemSymbolName: symbol.name, accessibilityDescription: symbol.description)
-        image?.isTemplate = true
-        button.image = image
+        switch glyph {
+        case .symbol(let name):
+            let image = NSImage(systemSymbolName: name, accessibilityDescription: glyphDescription)
+            image?.isTemplate = true
+            button.image = image
+            // A symbol carries its own description; a label left by an
+            // image would hide it.
+            if buttonLabel != nil {
+                button.setAccessibilityLabel(nil)
+                button.toolTip = nil
+                buttonLabel = nil
+            }
+        case .image(let image):
+            if button.image !== image { button.image = image }
+            if buttonLabel != glyphDescription {
+                button.setAccessibilityLabel(glyphDescription)
+                button.toolTip = glyphDescription
+                buttonLabel = glyphDescription
+            }
+        }
+    }
+
+    // MARK: Visibility
+
+    private enum VisibilitySignal: Sendable {
+        case screensSlept, screensWoke, sessionResigned, sessionBecameActive
+    }
+
+    private func watchVisibility() {
+        let workspace = NSWorkspace.shared.notificationCenter
+        let signals: [(NSNotification.Name, VisibilitySignal)] = [
+            (NSWorkspace.screensDidSleepNotification, .screensSlept),
+            (NSWorkspace.screensDidWakeNotification, .screensWoke),
+            (NSWorkspace.sessionDidResignActiveNotification, .sessionResigned),
+            (NSWorkspace.sessionDidBecomeActiveNotification, .sessionBecameActive),
+        ]
+        for (name, signal) in signals {
+            visibilityObservers.append(workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.receive(signal) }
+            })
+        }
+        // Any window, then filtered: the system may give the item a new
+        // window when the menu bar is rebuilt. The item's window counts as
+        // visible until it says otherwise, so a window server that never
+        // reports occlusion for it leaves the glyph animating rather than
+        // frozen.
+        visibilityObservers.append(NotificationCenter.default.addObserver(
+            forName: NSWindow.didChangeOcclusionStateNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            let sender = (note.object as AnyObject?).map(ObjectIdentifier.init)
+            MainActor.assumeIsolated {
+                guard let self, let window = self.statusItem?.button?.window,
+                      sender == ObjectIdentifier(window) else { return }
+                self.itemWindowVisible = window.occlusionState.contains(.visible)
+                self.updateVisibility()
+            }
+        })
+    }
+
+    private func receive(_ signal: VisibilitySignal) {
+        switch signal {
+        case .screensSlept: screensAsleep = true
+        case .screensWoke: screensAsleep = false
+        case .sessionResigned: sessionActive = false
+        case .sessionBecameActive: sessionActive = true
+        }
+        updateVisibility()
+    }
+
+    private func updateVisibility() {
+        let visible = !screensAsleep && sessionActive && itemWindowVisible
+        guard visible != isItemVisible else { return }
+        isItemVisible = visible
+        onItemVisibilityChange?(visible)
     }
 
     private func makePanel() -> GlassPanelWindow {
@@ -242,6 +350,12 @@ public final class MenuBarPanel: NSObject {
         workspaceObservers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
         workspaceObservers.removeAll()
     }
+}
+
+/// What the menu bar item shows.
+private enum Glyph {
+    case symbol(String)
+    case image(NSImage)
 }
 
 /// The panel's window: borderless, so it must be told it may take the

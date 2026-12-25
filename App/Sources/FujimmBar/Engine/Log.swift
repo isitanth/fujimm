@@ -21,4 +21,7 @@ enum Log {
     static let login = Logger(subsystem: subsystem, category: "login")
     /// Notifications: authorization, what was sent, what was clicked.
     static let notifications = Logger(subsystem: subsystem, category: "notifications")
+    /// The menu bar glyph: animations started, Reduce Motion, whether the
+    /// item can be seen. Not frames.
+    static let glyph = Logger(subsystem: subsystem, category: "glyph")
 }

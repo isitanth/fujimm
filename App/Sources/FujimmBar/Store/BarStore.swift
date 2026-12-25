@@ -17,6 +17,15 @@ final class BarStore {
     var selectedID: String?
     private(set) var lastError: String?
     private(set) var lastImport: RunSummary?
+    /// How the last import on each card ended, as the menu bar glyph keeps
+    /// it (GlyphOutcomes).
+    private(set) var glyphOutcomes = GlyphOutcomes()
+    /// Which volumes fujimm listed as cards when they were last mounted:
+    /// what "Other volumes" and the glyph call a card waiting to be mounted.
+    private(set) var knownVolumes = KnownVolumes()
+    /// The first successful refresh is done: until then the cards are not
+    /// known, and the glyph does not take the first list for an insertion.
+    private(set) var hasRefreshed = false
 
     var destination: URL
     var verify: Bool
@@ -42,10 +51,15 @@ final class BarStore {
     /// Opens the panel; set by the app. For a notification's "Back up" that
     /// cannot start: the panel shows why.
     @ObservationIgnored var showPanel: () -> Void = {}
+    /// Whether the panel is open right now; set by the app. An import that
+    /// ends while it is open has been seen as it ended (GlyphOutcomes).
+    @ObservationIgnored var isPanelOpen: () -> Bool = { false }
     /// A notification's "Back up" that arrived before the first refresh had
     /// listed any card: the click that launched the app.
     @ObservationIgnored private var pendingBackUp: String?
-    @ObservationIgnored private var hasRefreshed = false
+    /// Held while an import runs, so App Nap does not throttle the run or
+    /// the glyph's clock (research/motion.md, MR16).
+    @ObservationIgnored private var importActivity: NSObjectProtocol?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var isRefreshing = false
     @ObservationIgnored private var refreshQueued = false
@@ -117,11 +131,16 @@ final class BarStore {
         importTask != nil || cards.contains { $0.state.isImporting }
     }
 
-    var menuBarSymbol: String {
-        if cards.contains(where: { $0.state.isImporting }) { return "arrow.down.circle" }
-        if cards.isEmpty { return "sdcard" }
-        if cards.contains(where: { $0.state.canImport && $0.state != .unknown }) { return "sdcard.fill" }
-        return "checkmark.circle"
+    /// What the menu bar glyph stands for: the most urgent card, a card
+    /// waiting to be mounted counting as one, with the kept import outcomes.
+    var glyphSummary: GlyphSummary {
+        GlyphSummary(cards: cards, devices: otherDevices, outcomes: glyphOutcomes, volumes: knownVolumes)
+    }
+
+    /// What a volume in "Other volumes" is: the panel says "Card not
+    /// mounted" for exactly the ones the glyph counts as cards.
+    func role(of device: RemovableDevice) -> VolumeRole {
+        knownVolumes.role(of: device)
     }
 
     // MARK: Lifecycle
@@ -151,15 +170,25 @@ final class BarStore {
                 guard let self else { return }
                 Task { await self.refresh(.diskWatcher) }
             }
-            watcher.onVolumeGone = { [weak self] uuid in self?.insertions.forget(uuid) }
+            watcher.onVolumeGone = { [weak self] uuid in self?.volumeGone(uuid) }
             diskWatcher = watcher
             if watcher.start() { return }
         }
         Task { await refresh(.launch) }
     }
 
+    /// DiskArbitration reports a volume gone, at once and before the
+    /// refresh that drops it from the list.
+    func volumeGone(_ uuid: String) {
+        insertions.forget(uuid)
+        glyphOutcomes.cardLeft(uuid)
+    }
+
     func panelDidAppear() {
         guard !isPreview else { return }
+        // The user has seen an incomplete or failed import: the glyph gives
+        // it up at the card's next dry run, the one this refresh runs.
+        glyphOutcomes.panelOpened()
         Task { await refresh(.panel) }
     }
 
@@ -215,6 +244,8 @@ final class BarStore {
                 return item
             }
             otherDevices = devices.filter { device in !infos.contains { $0.path == device.mountPoint } }
+            knownVolumes.update(cards: cards, devices: devices)
+            glyphOutcomes.keep(only: Set(cards.map(\.glyphKey)), attached: diskWatcher?.attachedVolumeUUIDs)
             if selectedID == nil || !cards.contains(where: { $0.id == selectedID }) {
                 selectedID = cards.first?.id
             }
@@ -255,6 +286,7 @@ final class BarStore {
         case .failure(let error):
             cards[i].state = .failed(error.localizedDescription)
         }
+        glyphOutcomes.cardSettled(cards[i].glyphKey)
     }
 
     /// After a successful refresh, with every card's dry run applied: a
@@ -263,7 +295,8 @@ final class BarStore {
     /// volume UUIDs come from the watcher.
     /// After a successful refresh, every card's dry run applied.
     private func didRefresh() {
-        hasRefreshed = true
+        // Set once: an @Observable property reports every assignment.
+        if !hasRefreshed { hasRefreshed = true }
         announceInsertions()
         if let uuid = pendingBackUp {
             pendingBackUp = nil
@@ -306,9 +339,14 @@ final class BarStore {
             destination: destination,
             options: ImportOptions(verify: verify, ejectWhenDone: ejectAfterImport && day == nil, day: day)
         )
+        glyphOutcomes.importStarted(card: card.glyphKey)
         setState(.importing(.starting), for: id)
         stopRequested = false
         let name = card.info.name
+        let startKey = card.glyphKey
+        importActivity = ProcessInfo.processInfo.beginActivity(
+            options: .userInitiated, reason: "Importing a card with fujimm"
+        )
         importTask = Task {
             var summary: RunSummary?
             var failure: Error?
@@ -327,8 +365,17 @@ final class BarStore {
                 failure = error
             }
             importTask = nil
-            setState(.checking, for: id)
+            if let activity = importActivity {
+                ProcessInfo.processInfo.endActivity(activity)
+                importActivity = nil
+            }
             let outcome = ImportOutcome(summary: summary, error: failure, stopRequested: stopRequested)
+            // Before the card goes to checking, in the same turn: the glyph
+            // follows the exit code and never shows the dry run that follows.
+            glyphOutcomes.importEnded(
+                outcome, card: cards.first { $0.id == id }?.glyphKey ?? startKey, seen: isPanelOpen()
+            )
+            setState(.checking, for: id)
             if let notice = Notice(.importEnded(card: name, day: day, outcome: outcome)) {
                 notifier.post(notice)
             }

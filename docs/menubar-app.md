@@ -432,6 +432,281 @@ at launch so `screencapture -l <window>` can capture it (put a window of
 your own behind it to judge the transparency without capturing anything
 else). Not checked that way: the swipe gesture and the dismissal by hand.
 
+## Menu bar glyph (15 December 2026)
+
+The status item shows an animated portrait SD card instead of the SF Symbol
+it showed until 1.2.0. The brief is
+[`design/icon/carte-v2/brief/states.md`](../design/icon/carte-v2/brief/states.md),
+the rules are MR9 to MR20 of
+[`research/motion.md`](../design/icon/carte-v2/research/motion.md), and the
+drawing is the `2-native` mockup. Not yet seen in a real menu bar: the probe
+of motion.md's blocker B2 (energy, the highlighted look, the clock during
+menu tracking) waits for the author.
+
+### Where the frames come from
+
+The frames are rendered at build time, never at run time:
+`scripts/menubar-glyph.mjs` reads a variant's `motion.json` and its SVGs,
+renders every still and frame at 18 and 36 px with CoreSVG (the motion
+bench's engine), and writes them as two PNG atlases embedded in
+`App/Sources/FujimmBar/Glyph/GlyphFrames.generated.swift`, with an index of
+the stills and animations. `GlyphLibrary` turns them into cached 18 x 18 pt
+template images.
+
+The file in the tree comes from the 2-native mockup's second round (16
+December 2026, the final design): 20 stills, 10 animations in 55 frame
+lists, 839 frames, which render to 408 distinct cells. It weighs 128.5 KB
+and compiles in about 0.1 s on its own (0.3 s optimised). Every shipped
+frame was compared with svg2png's render of the SVG it came from, at 18 and
+36 px, decoded through `GlyphLibrary`: 1718 renders, 0 pixels differ.
+After the designers revise the mockup, from the repository root:
+
+```bash
+node scripts/menubar-glyph.mjs design/icon/carte-v2/mockups/2-native
+cd App && swift test
+# optional: the file in the tree matches what the generator makes now
+# (the variant path is read from the repository root)
+FUJIMM_GLYPH_VARIANT=design/icon/carte-v2/mockups/2-native swift test --filter testTheGeneratedFileMatchesTheGenerator
+```
+
+The tests check the contract on the decoded pixels (every state and step has
+a still, each one-shot ends on its target still from every origin, the loop
+starts on its state's still), the frame budget of MR19 (30 frames a
+one-shot, 50 a loop; the generator only warns), and that every origin the
+contract lists has its frames. An event carries one frame list per state it
+can start from (motion.json's `origin`, `origins` and `target`, the
+amendment of 16 December 2026 at the end of states.md); the generator
+refuses a `target` that is not the one the app lands on. The 2-native
+export draws all 55, so only the starts the contract leaves out (`error`
+from `copied`, `empty`, `incomplete` or `not-mounted`, for instance) take
+the fallback below. An event listed with `"frames": []`, the brief's "no
+animation, switch directly", is a cut from any origin; the generator
+refuses `origins` beside it, and the tests ask it for no frames.
+
+The generator writes nothing on bad input (exit 2, an `--out` it cannot
+write included), on a tool failure (3), or when interrupted (128 plus the
+signal, 130 for Ctrl-C), and removes its temporary folder in every case.
+The header's regenerate command names each path from the repository root,
+or in full when it lies outside, quoted for the shell.
+
+### The pieces
+
+| | |
+|---|---|
+| `GlyphState`, `GlyphSummary` (`Glyph/GlyphState.swift`) | The nine states, and the one the glyph shows, derived from the store. |
+| `GlyphEvent`, `GlyphPlan` (same file) | The brief's event table, and what a run of changes draws. |
+| `GlyphOutcomes` (`Store/Events.swift`) | What the glyph keeps of how an import ended. |
+| `KnownVolumes`, `VolumeRole` (`Store/KnownVolumes.swift`) | Which volumes fujimm listed as cards the last time they were mounted: what "Other volumes" and the glyph call a card waiting to be mounted. |
+| `GlyphDirector` (`Glyph/GlyphDirector.swift`) | The timing rules, Reduce Motion, visibility, the description. Its clock is injected, so the rules are unit-tested without waiting. |
+| `MenuBarGlyph`, `GlyphRenderer` (`Glyph/MenuBarGlyph.swift`) | Follows the store, Reduce Motion and the item's visibility; draws the director's commands with `StatusItemPlayer` into `MenuBarPanel.setImage`. |
+| `StatusItemPlayer`, `MenuBarPanel` (GlassMenuKit) | Frames on the item, one clock only while something moves; the item's label, tooltip and visibility, and whether the panel is open. No fujimm types. |
+| `GlyphRecording` (`Glyph/GlyphRecording.swift`) | The director, renderer and player on a simulated clock, for `--glyph-snapshot` and the tests. |
+
+All the wording is in `Views/Presentation.swift`. The app decides nothing
+about imports here: a card's state is its `BackupState`, read one to one,
+and an import's end is its `ImportOutcome`.
+
+### States, and which one shows
+
+| State | From |
+|---|---|
+| `no-card` | No card, and no device waiting to be mounted that could be one |
+| `not-mounted` | A device in "Other volumes" that the panel calls a card not mounted; or, with no card at all, one it cannot tell from a card (below) |
+| `checking` | `BackupState.checking` or `.unknown` |
+| `to-back-up` | `.notBackedUp` or `.partial`; also right after a Stop |
+| `copying` | `.importing`, at the byte fraction rounded down to a 10 % step, so 100 % shows only when the copy is complete |
+| `copied` | `.backedUp`; also right after an import that exited 0 |
+| `empty` | `.empty` |
+| `incomplete` | The last import exited 3, or 130 without a Stop from the panel |
+| `error` | The last import failed (exit 2, fujimm missing, unreadable output), or `.failed` (the dry run failed) |
+
+One card shows its own state. Several show the most urgent, in the brief's
+order: `copying`, `error`, `incomplete`, `to-back-up`, `checking`,
+`not-mounted`, `copied`, `empty`, `no-card`.
+
+**What counts as a card not mounted.** A mounted volume is a card when
+`fujimm --list` lists it. A volume that is not mounted cannot be asked:
+diskutil gives its bus and its size, and whether it holds a DCIM folder is
+fujimm's to read once it is mounted. So the app remembers, for each volume
+still attached (by DiskArbitration's volume UUID when it has one, by its BSD
+identifier otherwise, as in demo mode), whether fujimm listed it the last
+time it was mounted (`KnownVolumes`), and each device "Other volumes" offers
+to mount is one of three things:
+
+- **A card**: fujimm listed it the last time it was mounted (a card the user
+  unmounted from the panel), or the app has not seen it mounted and it sits
+  in an SD slot (bus "Secure Digital": the built-in reader). The panel says
+  "Card not mounted" under it and shows the SD card symbol; the glyph counts
+  it like any card, so it can show `not-mounted` over a `copied` card, and
+  two of them turn the event animations off (MR13).
+- **Not a card**: it was mounted and fujimm did not list it (the backup
+  disk, unmounted). The panel says "Not mounted"; the glyph ignores it.
+- **Unknown**: not in an SD slot (on USB, say) and never seen mounted, such
+  as a disk that was already unmounted when the app started. A card in a USB reader and a
+  backup disk look the same until they mount. The panel says "Not mounted".
+  The glyph shows `not-mounted` for it only when there is no card at all
+  (with nothing better to say, it says what the panel offers: Mount), and
+  as one card however many there are. Next to a card, mounted or waiting,
+  it counts for nothing: it never pins the glyph to `not-mounted` over a
+  card's own state, and never turns the event animations off. Shown, it is
+  a stand-in, not a card the app knows of (`GlyphSummary.Detail.standIn`):
+  the glyph says "fujimm, volume not mounted", and plays around it only the
+  events that are certain (Events, below).
+
+A volume that is ejected or pulled out is forgotten, so one that comes back
+starts unknown (or a card, in the SD slot) until it mounts.
+
+### Sticky outcomes (what the glyph keeps of an import's end)
+
+BarStore remembers how the last import on each card ended, by volume UUID
+(live mode) or card path (`GlyphOutcomes`):
+
+- **The glyph follows the exit code at once** when an import ends: exit 0
+  is `copied`, exit 3 and an interruption from outside are `incomplete`, a
+  failure is `error`, a Stop is `to-back-up`. BarStore puts the card in
+  `checking` for the dry run that follows; the kept outcome hides it, so the
+  glyph **never replays `checking` after an import** (MR12).
+- `copied` and `to-back-up` give way as soon as that dry run answers. If it
+  disagrees (one day copied on a card with other days left), the glyph
+  switches to the card's own state without an animation.
+- **`incomplete` and `error` stay** until the user has looked: the panel
+  opens (they then give way at the card's next dry run, the one the panel's
+  refresh runs), a new import starts on that card, or the card goes
+  (unmounted, ejected, pulled out).
+- **A card goes when a refresh no longer lists it.** DiskArbitration reports
+  a card pulled out at once, and the refresh that drops it from the list
+  takes its `diskutil` calls first; until then the glyph keeps the outcome,
+  so the card leaves from it (`eject` from `error`, not from the dry run's
+  `to-back-up`). A card that comes back before that refresh starts afresh.
+- **An outcome that arrives while the panel is open has been seen**: it
+  shows at once, then gives way when the card's next dry run answers, as
+  `copied` does. BarStore asks `MenuBarPanel.isOpen` as the import ends.
+- The glyph is not touched before the first successful refresh after
+  launch, and that refresh is shown without an animation: a card already in
+  the reader did not just arrive.
+
+### Events
+
+Exactly the brief's table (`GlyphEvent.between`): `no-card` to `checking`
+is `insert`; `not-mounted` to `checking` is `mount`; any mounted state to
+`not-mounted` is `unmount`; any card state to `no-card` is `eject`;
+`to-back-up`, `incomplete` or `error` to `copying` is `copy-start`;
+`copying` to `copied` is `done`, to `incomplete` is `incomplete`, to
+`to-back-up` is `stop`; anything to `error` is `error`; `checking` that
+holds runs `check-loop`. Any other change (`checking` to `to-back-up`, a
+progress step, `copied` to `checking`) has no animation of its own.
+
+**Around the stand-in** (an unknown volume shown as `not-mounted` when there
+is no card), the table, which is about cards, plays only what is certain,
+since the stand-in may be the backup disk (`GlyphEvent.between(_:_:standIn:)`):
+the last card leaving with only the stand-in left is `eject`, then a switch
+to `not-mounted`, not `unmount`; the stand-in giving way to `no-card` (the
+disk was mounted and is not a card, or went) is a plain switch, not
+`eject`. From the stand-in, `checking` is still `mount`, the panel's own
+offer for it, and `error` is `error`.
+
+An event's frames are the library's frames from the still on screen: a
+retry after an incomplete import plays `copy-start` from `incomplete`, an
+error at 70 % plays `error` from `copying@p070`, an eject from an
+unmounted card plays `eject` from `not-mounted`. An origin without a frame
+list falls back to a 0.2 s crossfade from what is on screen to the target
+still; an event listed with no frames at all is a cut. `done` always starts
+from 100 %: exit 0 means the copy is complete, and the last progress line
+rarely says so.
+
+### Timing rules (`GlyphDirector`)
+
+- **Windows.** A change that plays an event, or a progress step, is drawn
+  once it has held 0.25 s; a plain switch once it has held 0.3 s. Changes
+  inside the window coalesce and only the last is drawn, so a state that
+  lasts less than 0.3 s is never drawn on its own (MR12, MR13). Under a
+  stream of changes faster than the window (a fast copy's steps), the latest
+  is drawn at least once a second.
+- **A run of changes** plays its last event, then switches to where it
+  ended: a dry run that answers in 50 ms after an insertion still plays
+  `insert`, then settles on the card's state; a copy that fails at once
+  plays `error`, not `copy-start`.
+- **While a one-shot plays** (MR11, with no jump): a switch waits for it to
+  land; so do an event whose frames start where it lands and an event with
+  no animation at all; an event with no frames from there crossfades from
+  the frame on screen at once.
+- **A loop** is left at once: a switch fades from its frame; an event first
+  fades back to the still its frames start from, then plays.
+- **`check-loop`** starts only once `checking` has held 0.3 s and nothing
+  else runs, so after `insert` lands when the check is still going.
+- **Two cards or more:** no event animation, every change is a 0.2 s
+  crossfade (MR13). `check-loop` still runs while the glyph shows `checking`.
+- **Progress** redraws only when the visible 10 % step changes, never at the
+  CLI's line rate, as an instant swap.
+
+### Reduce Motion, visibility, energy
+
+- **Reduce Motion** (`NSWorkspace.accessibilityDisplayShouldReduceMotion`,
+  followed live): each one-shot does what motion.json's `reduceMotion` says
+  (`instant`, or a crossfade of at most 0.25 s; the 2-native export says
+  crossfade for all of them); loops do not run; progress steps still update.
+  Turned on mid-animation, the glyph jumps to where it was going. The
+  panel's own pulsing icons do not follow it yet.
+- **Not visible:** while the displays sleep, the user's session is switched
+  out, or the item's window is occluded (`MenuBarPanel.isItemVisible`),
+  every change is shown as a still at once and no clock runs (MR16), and the
+  count of cards keeps up, so the next change still knows whether it may
+  play its event (MR13). Whether the status item's window reports occlusion
+  when the menu bar hides is not verified; until it says otherwise the item
+  counts as visible.
+- **Energy:** the player runs one 25 fps Timer only while something moves
+  (4 ms tolerance, common run loop modes); the director runs one one-shot
+  Timer only while a window or the loop's start is pending. BarStore holds
+  a `.userInitiated` activity for the length of an import, so App Nap does
+  not throttle the run or the clock.
+
+### Accessibility
+
+One description per state, set on the button as its accessibility label
+and tooltip when the glyph changes, never per frame (MR17), in the panel's
+words: "fujimm, no card", "fujimm, card not mounted" ("fujimm, volume not
+mounted" for the stand-in), "fujimm, checking card", "fujimm, card not
+backed up" or "partly backed up", "fujimm, importing, 40 percent" (each
+10 % step), "fujimm, card backed up", "fujimm, nothing to import on the
+card", "fujimm, import incomplete", "fujimm, import failed" or "fujimm,
+card could not be checked". Several cards say how many: "fujimm, 2 cards,
+importing, 40 percent". No accessibility announcement is posted for an
+import's end: the notification already says it.
+
+### Demo mode, and how it is checked
+
+`--glyph-demo` (or `FUJIMM_GLYPH_DEMO=1`, for the bundled app:
+`FUJIMM_GLYPH_DEMO=1 /Applications/FujimmBar.app/Contents/MacOS/FujimmBar`)
+plays the brief's two storyboards in a loop in the real status item, through
+the real director, whatever the cards, and with Reduce Motion as the system
+has it (the brief's third storyboard is the same with the setting on). Never
+on by default. The panel works as usual meanwhile.
+
+Offline, `swift run FujimmBar --glyph-snapshot <dir>` writes, next to the
+stills, the strips and the contact sheet, `storyboards/`: both storyboards,
+with and without Reduce Motion, as every image the status item would
+receive with its time, from the director, renderer and player on a
+simulated clock. `swift run FujimmBar --probe [--live]` ends with the state
+the glyph would show and its description. The tests (`GlyphStateTests`,
+`GlyphDirectorTests`, `GlyphLibraryTests`, `BarStoreGlyphTests`) check
+the tables, the outcomes, every timing rule on an injected clock, the
+wording, the real frames reaching the item in order (both storyboards),
+every origin of the contract, the frame budget, and, through BarStore with
+an engine that answers at once, the open panel at an import's end, a card
+reported gone keeping its outcome until the list drops it, and which
+volumes count as cards across mount, unmount and eject.
+
+Held against the bench's storyboards (`bench/storyboards/*-keyframes.png`),
+the app's storyboards play the same events with the same frames, with three
+differences, all by design: a change with no event of its own (`checking`
+to `to-back-up`, `checking` to `copied`, `error` to `to-back-up`) is a
+0.2 s crossfade where the bench cuts; under Reduce Motion an event's fade
+lasts 0.2 s (5 frames) where the bench's lasts 6 frames; and a retry after
+an incomplete import plays `copy-start`'s own frames from `incomplete`,
+where the bench, which plays default frames only, flashes the solid
+`to-back-up` card for a frame. The demo's holds also add each change's
+window, so its timings are not the bench's.
+
 ## Phases
 
 **Phase 0: design and skeleton.** Done. `App/` package, GlassMenuKit,
@@ -536,6 +811,8 @@ swift run FujimmBar --live                 # the real fujimm, diskutil and DiskA
 swift run FujimmBar --probe --live         # print what the live engine sees
 swift run FujimmBar --snapshot /tmp/shots  # every state on simulated glass, plus final.png
 swift run FujimmBar --window-snapshot /tmp/shots  # every state through a real AppKit window
+swift run FujimmBar --glyph-snapshot /tmp/glyph   # the menu bar glyph: stills, strips, storyboards
+swift run FujimmBar --glyph-demo           # the glyph plays the brief's storyboards in the menu bar
 swift run GlassMenuDemo                    # the Weather replica
 open Package.swift                         # Xcode, with #Preview canvases
 ```

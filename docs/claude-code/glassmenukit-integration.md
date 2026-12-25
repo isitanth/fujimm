@@ -37,13 +37,39 @@ How to proceed:
    values and StripItem arrays; views only arrange components. Put all
    wording and per-state glyphs in one Presentation file.
 5. Host it in a MenuBarPanel(cornerRadius:appearance:onOpen:content:), kept
-   alive for the app's lifetime, with setSymbol(_:accessibilityDescription:)
-   for the menu bar glyph. Use GlassPanel(background: .glassCard) with
+   alive for the app's lifetime. Use GlassPanel(background: .glassCard) with
    cardInset 0: the card's glass is then the whole panel. Keep at least one
    scene besides Settings (an uninserted MenuBarExtra does), or SwiftUI
    opens Settings at launch. Not MenuBarExtra(...).menuBarExtraStyle(.window):
    that window draws a glass of its own with ~7 pt corners no public API
    changes, so a glass card inside it is two surfaces.
+   The menu bar glyph is one of two things:
+     setSymbol(_:accessibilityDescription:)   an SF Symbol, drawn as a
+                    template; the symbol carries its own description
+     setImage(_:accessibilityDescription:)    an image of 18 x 18 pt or less;
+                    pass a template (black on transparent, isTemplate) so the
+                    system inks it for light and dark bars and the
+                    highlighted item. The description goes on the button as
+                    its accessibility label and tooltip, and only when it
+                    changes, so it can be passed with every frame.
+   The panel also tells the app:
+     isOpen                   the panel is open now (from open() to close())
+     isItemVisible            false while the displays sleep, the session is
+                              switched out, or the item's window is occluded;
+                              true until the window server says otherwise
+     onItemVisibilityChange   called on the main actor when that changes
+   An animated glyph goes through StatusItemPlayer(framesPerSecond:display:),
+   with display calling setImage: show(_:) a still, play(_:restingOn:
+   completion:) a one-shot, loop(_:), crossfade(to:duration:completion:),
+   finish() to jump to the end. It owns no status item, runs one Timer only
+   while something moves (common run loop modes, so it keeps going while a
+   menu tracks), picks frames from elapsed time, and a new command cuts the
+   running one and drops its completion. While isItemVisible is false, show
+   stills only: call finish() or show(_:), and start no loop. Render the
+   frames at build time as bitmaps (a 1x and a 2x representation per
+   NSImage); never parse SVG at run time. Follow Reduce Motion
+   (NSWorkspace.accessibilityDisplayShouldReduceMotion) yourself: the player
+   plays what it is given.
 6. Add a --snapshot <dir> launch flag that renders each state with
    PanelSnapshot on a SnapshotBackdrop using background .flat(...) (glass
    does not render in ImageRenderer), and #Preview blocks for each state.
