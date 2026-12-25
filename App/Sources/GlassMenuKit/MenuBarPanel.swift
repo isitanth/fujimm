@@ -77,6 +77,18 @@ public final class MenuBarPanel: NSObject {
     /// Called on the main actor each time `isItemVisible` changes.
     public var onItemVisibilityChange: ((Bool) -> Void)?
 
+    /// Keeps the panel open whatever else is pressed or comes forward, for
+    /// adjusting what it shows from another window. A press on the item and
+    /// Escape still close it.
+    public var staysOpen = false
+    /// How long the window waits before it follows its content to a smaller
+    /// size. Longer than any movement in there, or it cuts what is still on
+    /// its way.
+    public var settlingTime = PanelPlacement.settlingTime
+    /// Where the open panel is on screen, the transparent room around its
+    /// glass included.
+    public var windowFrame: NSRect? { isOpen ? panel?.frame : nil }
+
     /// - Parameters:
     ///   - title: what VoiceOver calls the panel. Not shown.
     ///   - onOpen: runs each time the panel opens (refresh what it shows).
@@ -210,7 +222,8 @@ public final class MenuBarPanel: NSObject {
         setHeight(height.now)
         guard let later = height.later else { return }
         shrinking = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: PanelPlacement.settlingTime)
+            guard let settlingTime = self?.settlingTime else { return }
+            try? await Task.sleep(for: settlingTime)
             guard !Task.isCancelled else { return }
             self?.setHeight(later)
         }
@@ -417,9 +430,9 @@ public final class MenuBarPanel: NSObject {
                     if event.window === self.panel {
                         // On the transparent room around the glass: outside,
                         // for whoever pressed there.
-                        if !PanelPlacement.isOnGlass(event.locationInWindow, of: panel.frame.size) { self.close() }
+                        if !PanelPlacement.isOnGlass(event.locationInWindow, of: panel.frame.size) { self.leave() }
                     } else if event.window !== self.statusItem?.button?.window {
-                        self.close()
+                        self.leave()
                     }
                 }
                 return event
@@ -435,7 +448,7 @@ public final class MenuBarPanel: NSObject {
         // click on a notification activates it, and may be what opened the
         // panel.
         observe(NSWorkspace.didActivateApplicationNotification, from: NSWorkspace.shared.notificationCenter) { menuBar, app in
-            if app != ProcessInfo.processInfo.processIdentifier { menuBar.close() }
+            if app != ProcessInfo.processInfo.processIdentifier { menuBar.leave() }
         }
     }
 
@@ -471,10 +484,15 @@ public final class MenuBarPanel: NSObject {
         )
     }
 
+    /// The user turned to something else.
+    private func leave() {
+        if !staysOpen { close() }
+    }
+
     private func resignedKey() {
         // Because of a press in the menu bar, which `pressed` handles.
         if NSEvent.pressedMouseButtons != 0, target(of: NSEvent.mouseLocation) != .elsewhere { return }
-        close()
+        leave()
     }
 
     /// A press outside this app, at `point` on screen.
@@ -495,10 +513,10 @@ public final class MenuBarPanel: NSObject {
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(150))
                 guard self.presentation == shown else { return }
-                self.close()
+                self.leave()
             }
         case .elsewhere:
-            close()
+            leave()
         }
     }
 }

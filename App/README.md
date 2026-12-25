@@ -10,6 +10,7 @@ is the app.
 ```bash
 swift run FujimmBar                        # demo data, no card needed
 swift run FujimmBar --live                 # the real fujimm binary and diskutil
+swift run FujimmBar --tune                 # the real panel moving on demo data, its spring and glass on sliders
 swift run FujimmBar --probe --live         # headless: print what the engine sees
 swift run FujimmBar --snapshot /tmp/shots  # every state, light and dark, on simulated glass, plus final.png
 swift run FujimmBar --window-snapshot /tmp/shots   # the same, through a real AppKit window

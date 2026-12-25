@@ -101,9 +101,9 @@ where Item: Identifiable & Equatable, Zone: Hashable, Header: View, Tile: View, 
                 .transition(reduceMotion ? AnyTransition.opacity : AnyTransition(.blurReplace))
             }
         }
-        // Closer than the gap, so the surfaces are two at rest and one only
-        // where an item bridges them.
-        .glassGroup(background, spacing: max(0, theme.zoneSpacing - 1))
+        .glassGroup(background, spacing: theme.motion.glassSpacing(
+            isTravelling: !travelling.isEmpty, gap: theme.zoneSpacing
+        ))
         // The inner one wins when both change: a volume that moves also has
         // something new to say.
         .animation(reduceMotion ? theme.motion.fade : theme.motion.travel, value: arrangement)

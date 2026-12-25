@@ -12,6 +12,10 @@ public struct PanelMotion: Sendable, Equatable {
     public var travelDuration: TimeInterval = 0.55
     /// 0 stops dead, 1 never settles.
     public var travelBounce: Double = 0.2
+    /// How far apart two pieces of glass already flow into one while an item
+    /// travels, in points. From the gap between two zones up, the zones join
+    /// for the length of the trip.
+    public var fusion: CGFloat = 7
 
     public init() {}
 
@@ -27,4 +31,10 @@ public struct PanelMotion: Sendable, Equatable {
     /// what it feels like, not when it stops; with a bounce, the tail is
     /// about as long again.
     var travelTime: Duration { .seconds(travelDuration * (1 + travelBounce) + 0.1) }
+
+    /// The spacing of the glass around zones `gap` apart. At rest it stays
+    /// under the gap whatever `fusion` says: two zones are two surfaces.
+    func glassSpacing(isTravelling: Bool, gap: CGFloat) -> CGFloat {
+        isTravelling ? fusion : min(fusion, max(0, gap - 1))
+    }
 }

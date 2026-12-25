@@ -6,6 +6,8 @@ import SwiftUI
 //
 //   swift run FujimmBar                    demo data, no card needed
 //   swift run FujimmBar --live             the fujimm binary + diskutil
+//   swift run FujimmBar --tune             the real panel in motion on demo data, with
+//                                          its spring and its glass on sliders
 //   swift run FujimmBar --snapshot <dir>   every panel state as PNG, on simulated glass,
 //                                          light and dark
 //   swift run FujimmBar --window-snapshot <dir>   the same through a real AppKit window
@@ -95,8 +97,13 @@ struct FujimmBarApp: App {
             NSApplication.shared.setActivationPolicy(.accessory)
         }
         let store = BarStore.makeDefault()
+        let tuning = MotionTuning.isRequested ? MotionTuning() : nil
         let menuBar = MenuBarPanel(title: "fujimm", onOpen: { store.panelDidAppear() }) {
-            FujimmPanel(store: store)
+            if let tuning {
+                TunedPanel(store: store, tuning: tuning)
+            } else {
+                FujimmPanel(store: store)
+            }
         }
         // Here, before launch finishes, as Apple wants the notification
         // center's delegate set; and here, because this is where both the
@@ -117,6 +124,7 @@ struct FujimmBarApp: App {
         } else {
             glyph.follow(store)
         }
+        tuning?.start(store, in: menuBar)
         _store = State(initialValue: store)
         _menuBar = State(initialValue: menuBar)
         _glyph = State(initialValue: glyph)

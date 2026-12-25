@@ -21,6 +21,7 @@ cd App
 swift build
 swift run FujimmBar              # menu bar app on demo data
 swift run FujimmBar --live       # real fujimm + diskutil + DiskArbitration
+swift run FujimmBar --tune       # the panel in motion on demo data, its spring and glass on sliders
 swift run FujimmBar --probe --live            # headless: what the engine sees
 # --live finds ~/.local/bin/fujimm before the build. While that copy is older
 # (1.1.1: no byDay, no --progress), point it at the build:

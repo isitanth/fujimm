@@ -106,9 +106,10 @@ final class BarStore {
         // `swift run FujimmBar` keeps demo data unless asked, which is what the
         // mockup workflow and the snapshot renderer rely on.
         let isAppBundle = Bundle.main.bundleURL.pathExtension == "app"
-        let wantsLive = isAppBundle
+        // Never with --tune, which unmounts volumes by itself.
+        let wantsLive = !MotionTuning.isRequested && (isAppBundle
             || CommandLine.arguments.contains("--live")
-            || ProcessInfo.processInfo.environment["FUJIMM_BAR_LIVE"] == "1"
+            || ProcessInfo.processInfo.environment["FUJIMM_BAR_LIVE"] == "1")
         if wantsLive, let binary = CLIEngine.locate() {
             return BarStore(
                 engine: CLIEngine(executable: binary),

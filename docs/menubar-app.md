@@ -449,8 +449,14 @@ that state changes.
   another: a spring of 0.55 s with a bounce of 0.2, which can be retargeted at
   any moment. The two surfaces resize on the same spring.
 - On its way a tile is a drop of the same glass with a frosted face, over the
-  tiles it crosses. The container's spacing is just under the gap, so the
-  surfaces are two at rest and flow together only where a tile bridges them.
+  tiles it crosses. How far it already flows into a surface is `fusion`, 7 pt.
+  At rest that reach stays under the gap whatever `fusion` says, so the zones
+  are two surfaces; from the gap (8 pt) up, they join for the length of a trip.
+- These three numbers are starting points, to be judged on the real glass:
+  `swift run FujimmBar --tune` holds the panel open on demo data, keeps two
+  volumes going back and forth, and puts the three on sliders. Nothing is
+  saved, and it never touches a real volume; the values that win are written in
+  `PanelMotion`.
 - Reduce Motion: a short crossfade, nothing crosses the panel.
 - Only what changes while the panel is open moves. What changed while it was
   closed is simply how it opens (`EnvironmentValues.isPanelOpen`).
@@ -878,6 +884,7 @@ On 25 December 2026, for the version after 1.2.0:
 cd App
 swift run FujimmBar                        # demo data, no card needed
 swift run FujimmBar --live                 # the real fujimm, diskutil and DiskArbitration
+swift run FujimmBar --tune                 # the real panel moving on demo data, its spring and glass on sliders
 swift run FujimmBar --probe --live         # print what the live engine sees
 swift run FujimmBar --snapshot /tmp/shots  # every state on simulated glass, plus final.png
 swift run FujimmBar --window-snapshot /tmp/shots  # every state through a real AppKit window
