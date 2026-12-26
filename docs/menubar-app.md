@@ -16,17 +16,19 @@ The CLI stays the product. The app makes it usable without a terminal:
 - **Stay in step with the terminal**: every action is a fujimm invocation, so
   anything the panel does can be done (and scripted) with the CLI.
 
-## Status: 25 December 2026
+## Status: 26 December 2026
 
-**The two-zone panel is written and has not run on a Mac yet.** It was written
-away from one: its logic ran under the Swift 6.4.2 compiler on Linux, with the
-views type-checked against stand-ins for SwiftUI and AppKit. So the tests below
-passed there and have to pass here, and nothing of what the window server does
-has been seen.
+**The two-zone panel compiles and opens on a Mac, and has not been tested on
+one.** It was written away from one: its logic ran under the Swift 6.4.2
+compiler on Linux, with the views type-checked against stand-ins for SwiftUI and
+AppKit. On 26 December Xcode built it on macOS 27.3.1 and it ran there for a
+couple of minutes, with what the author saw still to be written down. What is
+left is in `docs/claude-code/liquid-glass-finish.md`.
 
 | | |
 |---|---|
-| Ran, on Linux | `GlassMenuKitTests` (geometry of the zones, place and height of the window, what a press lands on), the tests of `FujimmBarTests` that need neither DiskArbitration, ServiceManagement nor the glyph, and the CLI's whole suite (60 tests, with its EXIF and QuickTime readers left out). |
+| Ran, on a Mac | The `FujimmBar` target in Debug, with `--tune`. Nothing else: no test, no release build, no snapshot, no bundle. |
+| Ran, on Linux | `GlassMenuKitTests` (geometry of the zones, place and height of the window, what a press lands on), 184 of the 232 `FujimmBarTests` (all but `DiskWatcherTests`, `GlyphLibraryTests` and `LoginItemTests`, which need a Mac), and the CLI's whole suite (60 tests, with its EXIF and QuickTime readers left out). |
 | To run on a Mac | `swift build` and `swift test` in both packages; `--snapshot` and `--window-snapshot`, and look at them. |
 | To look at | The real glass, light and dark, over a bright wallpaper. A tile travelling between the zones, and three in a row. The panel closing on a second press, on a press on another item, on another app, on Escape. The item lit exactly as long as the panel is open. The icon, compiled by `actool`. |
 
