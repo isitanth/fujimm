@@ -446,13 +446,14 @@ that state changes.
 
 - `ZoneBoard` keeps each volume as one view for as long as it is listed, and
   one layout places everything, so a move is a view going from one place to
-  another: a spring of 0.55 s with a bounce of 0.2, which can be retargeted at
+  another: a spring of 0.5 s with a bounce of 0.32, which can be retargeted at
   any moment. The two surfaces resize on the same spring.
 - On its way a tile is a drop of the same glass with a frosted face, over the
-  tiles it crosses. How far it already flows into a surface is `fusion`, 7 pt.
-  At rest that reach stays under the gap whatever `fusion` says, so the zones
-  are two surfaces; from the gap (8 pt) up, they join for the length of a trip.
-- These three numbers are starting points, to be judged on the real glass:
+  tiles it crosses. How far it already flows into a surface is `fusion`, 18 pt.
+  At rest that reach stays under the gap (8 pt) whatever `fusion` says, so the
+  zones are two surfaces; above it, they join for the length of a trip.
+- The author chose these three numbers on the prototype, on 26 December 2026.
+  Its glass is simulated, so the real one has the last word:
   `swift run FujimmBar --tune` holds the panel open on demo data, keeps two
   volumes going back and forth, and puts the three on sliders. Nothing is
   saved, and it never touches a real volume; the values that win are written in

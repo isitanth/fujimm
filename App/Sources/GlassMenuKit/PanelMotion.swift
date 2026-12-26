@@ -9,13 +9,13 @@ import SwiftUI
 /// symbol change too, which is all that is left under Reduce Motion.
 public struct PanelMotion: Sendable, Equatable {
     /// An item gliding to another zone, and the surfaces that make room.
-    public var travelDuration: TimeInterval = 0.55
+    public var travelDuration: TimeInterval = 0.5
     /// 0 stops dead, 1 never settles.
-    public var travelBounce: Double = 0.2
+    public var travelBounce: Double = 0.32
     /// How far apart two pieces of glass already flow into one while an item
     /// travels, in points. From the gap between two zones up, the zones join
     /// for the length of the trip.
-    public var fusion: CGFloat = 7
+    public var fusion: CGFloat = 18
 
     public init() {}
 
