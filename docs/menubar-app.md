@@ -24,7 +24,7 @@ What is left is steps 3, 4 and 6 of `docs/claude-code/liquid-glass-finish.md`.
 
 | | |
 |---|---|
-| Ran, on a Mac | On 28 and 29 December, macOS 27.3.1 and Xcode 27.3: both packages in debug and in release, without a warning; every test (62 for the CLI, 17 for the kit, 286 for the app, one of them skipped on purpose); and `scripts/fresh.sh` down to the DMG, with the icon compiled by `actool`. The bundle has not been installed. |
+| Ran, on a Mac | On 28 and 29 December, macOS 27.3.1 and Xcode 27.3: both packages in debug and in release, without a warning; every test (62 for the CLI, 17 for the kit, 288 for the app, one of them skipped on purpose); and `scripts/fresh.sh` down to the DMG, with the icon compiled by `actool`. The bundle has not been installed. |
 | Looked at | `--snapshot` and `--window-snapshot`, light and dark, on simulated glass: no card, a card backed up, in part, being copied, on its way out, with files left out, two cards, a volume in use, nothing mounted. Not drawn by either: a card that cannot be checked, an empty one, one being checked for the first time, the backup disk missing. `GlassMenuDemo` has not been looked at. |
 | Seen by the author | `--tune` on the real glass, for a couple of minutes on 26 December. What was seen is still to be written down. |
 | To look at | The real glass, light and dark, over a bright wallpaper. A tile travelling between the zones, and three in a row. The panel closing on a second press, on a press on another item, on another app, on Escape. The item lit exactly as long as the panel is open. The glyph in a real menu bar. |
@@ -236,8 +236,9 @@ worth knowing:
   `--dest`, `--date-format` or `--flat`, read as *not* backed up;
 - the normal check is fast (128 KB of each file); **Deep check** adds `--verify`
   and reads the whole card, so it takes minutes on a full card;
-- only the card's DCIM folder is looked at. What another camera wrote elsewhere,
-  in PRIVATE for instance, is not counted.
+- only the card's DCIM folder is looked at, and in it neither hidden folders nor
+  PRIVATE, MISC, UPD and FFDB (`Formats.ignoredDirectories`). What another camera
+  wrote there, or elsewhere on the card, is not counted.
 
 **6. Ejecting a card that is not fully backed up asks first.**
 Same reasoning as the CLI's eject gate: eject is the step right before
@@ -399,8 +400,10 @@ And the summary carries `renamedBytes`, the size of the files in `renamed`.
 
 The panel is about the files to copy: `CLIEngine` takes off what a line says was
 passed over, and `ImportProgress.limited(to:)` what the last dry run says will
-be. A line without the two keys is left out, so with a 1.2.0 binary the bar
-waits for the end.
+be. That is a figure for the whole card: when a single day is copied, its files
+that are already saved count as left to copy until fujimm comes to them. A line
+without the two keys is left out, so with a 1.2.0 binary the bar waits for the
+end.
 
 `RealFujimmTests` holds the app against the real command, on folders made up for
 it: what the other tests know of fujimm's output is written by hand.
@@ -459,13 +462,12 @@ that state changes.
   its percentage. With more than two cards mounted the days are folded away,
   so that the panel fits a laptop's screen.
 - **100 % means the card can be formatted.** The percentage counts every file
-  in the card's DCIM folder, the ones fujimm does not copy included, and is
-  rounded down. A copy carries it on from where it was, to 99 at most: 100 is
-  for the check that follows to say.
-  A card whose only missing files are of a type fujimm does not copy is a
-  state of its own (`BackupState.backedUpExcept`): orange, "3 files left out",
-  the types named, never the tick in the menu bar, and a question before
-  Eject.
+  in the card's DCIM folder, the ones fujimm does not copy included (decision 5
+  has the folders it skips), and is rounded down. A copy carries it on from
+  where it was, to 99 at most: 100 is for the check that follows to say. A card
+  whose only missing files are of a type fujimm does not copy is a state of its
+  own (`BackupState.backedUpExcept`): orange, "3 files left out", the types
+  named, never the tick in the menu bar, and a question before Eject.
 - **Without the backup disk, nothing is judged.** When the destination is on a
   volume that is not mounted, the cards keep what was known of them, Back up is
   disabled and the caption says "Samsung T7 is not mounted". Compared with a
@@ -485,7 +487,9 @@ that state changes.
   answer to the question before Eject counts only for the card it was asked
   about; with another in its place the panel opens. A dry run reads whatever is
   at the path by the time it starts: when something else moved before it ended,
-  what it says is shown until the listing that follows and never remembered.
+  or the card has left by then, what it says is shown until the listing that
+  follows and never remembered. Unmount pressed meanwhile changes nothing: a
+  card that is still there when the dry run ends has been read whole.
 - **Commands are behind one button** (…): backup folder ⌘O, settings ⌘, and
   quit ⌘Q. Their shortcuts work whenever the panel is open.
 

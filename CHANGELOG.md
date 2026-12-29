@@ -26,7 +26,7 @@ On macOS 14 to 26, stay on 1.2.0, the release tagged `v1.1.2`.
 - **A mounted card unfolds**: how much of it is saved, what is left to copy,
   **Back up**, and its days, unless three cards or more are mounted.
 - **Eject** has its button on the volumes below, and is in a right click on any
-  volume. In 1.2.0 every volume had the button.
+  volume. In 1.2.0 the button was on the mounted ones.
 - The backup folder, the settings and Quit are behind the **…** button, with the
   same shortcuts. The space left for the backup shows when the backup is on an
   external disk.
@@ -47,9 +47,10 @@ On macOS 14 to 26, stay on 1.2.0, the release tagged `v1.1.2`.
   from yours once its numbering has started again, can have the names of others
   from the same day. fujimm copies them beside those, but 1.2.0 showed the day as
   backed up before it had.
-- **A card that cannot be read no longer ends in "Import finished".** When
-  fujimm could not open the folder that holds the photographs, 1.2.0 said there
-  was nothing new to copy.
+- **A card that cannot be read is no longer called empty.** When fujimm could not
+  open the folder that holds the photographs, 1.2.0 read "Empty card" and ejected
+  it without a question. The panel says that a folder could not be read, and
+  Eject asks first.
 - Eject also asks about a card that is not mounted, from what its last check
   said.
 - With the backup disk unmounted, a card keeps what was last known of it, and
@@ -86,8 +87,9 @@ On macOS 14 to 26, stay on 1.2.0, the release tagged `v1.1.2`.
   resuming, mounting, unmounting and ejecting have not been clicked through it
   with a card yet. The copying itself is the CLI's, and has not changed since
   1.2.0.
-- Only the card's DCIM folder is looked at. What another camera wrote elsewhere,
-  in PRIVATE for instance, is not copied, not counted and not asked about: look
+- Only the card's DCIM folder is looked at, and in it neither hidden folders nor
+  the ones called PRIVATE, MISC, UPD or FFDB. What another camera wrote there, or
+  elsewhere on the card, is not copied, not counted and not asked about: look
   before you format such a card.
 - The check for free space counts the whole card, files already saved included.
   On a disk that is nearly full, an import that was stopped can be refused
@@ -97,9 +99,13 @@ On macOS 14 to 26, stay on 1.2.0, the release tagged `v1.1.2`.
   The next **Back up** goes on from the last complete file. Press **Stop**
   before quitting and nothing is left.
 - **Deep Check** can start while the card or the backup disk is on its way out,
-  and cannot be stopped. What it finds shows only until the next ordinary check,
-  and opening the panel starts one. To save a good copy beside a damaged one,
-  turn on **Verify every copy** in the settings before **Back up**.
+  and cannot be stopped. Do not change the backup folder while it runs: its
+  answer is about the former one. What it finds shows only until the next
+  ordinary check, and opening the panel or changing a setting starts one. To save
+  a good copy beside a damaged one, turn on **Verify every copy** first, then run
+  **Deep Check** and press **Back up** before you close the panel.
+- When a single day is copied, its files that are already saved count as left to
+  copy until fujimm comes to them, so the time left can be too long.
 
 ## 1.2.0
 

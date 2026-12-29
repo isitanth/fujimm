@@ -145,9 +145,10 @@ Everything else follows from that:
   means the new copy lands beside it as `DSCF6803-1.RAF`. `--overwrite` opts out.
 - The camera's timestamps are carried onto the copies, so the sorted tree still
   sorts by capture time.
-- `FFDB/` and `UPD/` (the camera's own database and firmware folders) and the
-  `._*` stubs are skipped. Unrecognised extensions are *reported*, never silently
-  dropped; `--other` copies them into `Other/`.
+- `FFDB/` and `UPD/` (the camera's own database and firmware folders), `MISC/`,
+  `PRIVATE/`, hidden folders and the `._*` stubs are skipped, and the summary does
+  not count them. Unrecognised extensions are *reported*, never silently dropped;
+  `--other` copies them into `Other/`.
 
 ## Formats
 
@@ -212,9 +213,9 @@ Its panel has two halves: the volumes that are mounted above, the ones that are
 not below. **Unmount** and **Mount** send a volume from one to the other.
 **Eject** is offered below, and in a right click everywhere. It asks first when,
 at its last check, the card's DCIM folder held anything the backup does not,
-files of a type `fujimm` does not copy included. A card that has not been
-mounted since the app started has not been checked, and is ejected without a
-question.
+files of a type `fujimm` does not copy included, but not the folders it skips
+(above). A card that has not been mounted since the app started has not been
+checked, and is ejected without a question.
 
 Download the DMG from the latest release, open it and drag Fujimm to
 Applications (then see "signed ad hoc" below), or build it:
@@ -301,9 +302,13 @@ reports what is still only on the card — including files it never reached.
 `planned == 0` therefore means "nothing of this day is left", whatever ended
 the run, with one exception: a file whose name is taken by another one at the
 destination is in neither figure of a dry run, nor in `plannedBytes`, only in
-the top-level `renamed` and `renamedBytes`. After a dry run, nothing is left when
-`skipped` reaches `photos` + `videos` + `other`. A day a filter removed entirely
-is absent rather than empty.
+the top-level `renamed` and `renamedBytes`. After a dry run, nothing of a day is
+left when `skipped` reaches `photos` + `videos` + `other`. A day a filter removed
+entirely is absent rather than empty.
+
+`byDay` is only about the files fujimm copies. What else the card holds is in
+`unknownExtensions` and `unreadable`: before it calls a card safe to format, a
+script has to find both empty.
 
 ### Progress
 
