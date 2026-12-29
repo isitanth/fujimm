@@ -78,6 +78,9 @@ final class BarStore {
     /// Reads the volume the backup folder is on, nil while it is not mounted.
     /// The tests set their own: they have no disk to take away.
     @ObservationIgnored var readDestination: (URL) -> DestinationInfo? = { DestinationInfo(for: $0) }
+    /// Whether a card fujimm has just read is still there. Demo data and the
+    /// tests have no disk to look at: theirs stay.
+    @ObservationIgnored var isStillMounted: (CardInfo) -> Bool
     /// A notification's "Back up" that arrived before the first refresh had
     /// listed any card: the click that launched the app.
     @ObservationIgnored private var pendingBackUp: String?
@@ -110,6 +113,7 @@ final class BarStore {
         self.isLive = isLive
         self.engineDescription = engineDescription
         self.isPreview = isPreview
+        isStillMounted = isLive ? { $0.isMounted } : { _ in true }
 
         let defaults = UserDefaults.standard
         let fallback = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -408,8 +412,9 @@ final class BarStore {
             // either change brings another refresh.
             guard destination == self.destination, readDestination(destination) != nil else { return }
             apply(result, to: card.id)
-            // Good enough to show until the listing that is about to come.
-            if refreshQueued || pending[card.diskTarget] != nil { inDoubt.insert(card.id) }
+            // Good enough to show until the listing that is about to come. A
+            // card on its way out has been read whole if it is still there.
+            if refreshQueued || !isStillMounted(card.info) { inDoubt.insert(card.id) }
         }
         didRefresh()
     }
@@ -820,6 +825,15 @@ extension BarStore {
         let listed = Set(cards.compactMap { $0.device?.identifier })
         otherDevices = volumes.map(\.device).filter { !listed.contains($0.identifier) }
         knownVolumes.update(cards: cards, devices: volumes.map(\.device))
+    }
+}
+
+extension CardInfo {
+    /// Whether a volume is mounted at its path right now. That something is
+    /// there would not do: a folder can stay behind in /Volumes.
+    var isMounted: Bool {
+        let values = try? URL(fileURLWithPath: path).resourceValues(forKeys: [.volumeURLKey])
+        return values?.volume?.path == path
     }
 }
 

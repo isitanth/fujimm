@@ -281,22 +281,66 @@ final class CardIdentityTests: XCTestCase {
         }
     }
 
-    /// The same with the card: unmounted while fujimm reads it.
+    /// The same with the card: it left while fujimm was reading it, asked by
+    /// the panel or by something else.
     func testAComparisonThatLostTheCardSaysNothing() async throws {
-        let world = World([card(saved: true, uuid: "A", arrival: 1)])
-        let store = await makeStore(world)
-        await world.holdReports()
-        let comparing = Task { await store.refresh(.panel) }
-        await until("the card is being compared") { await world.reports == 2 }
+        for byThePanel in [true, false] {
+            let world = World([card(saved: true, uuid: "A", arrival: 1)])
+            let store = await makeStore(world)
+            await world.holdReports()
+            let comparing = Task { await store.refresh(.panel) }
+            await until("the card is being compared") { await world.reports == 2 }
 
-        await world.holdDisks()
-        store.unmount(try XCTUnwrap(store.panelDevices.first))
-        await world.change(slot) { $0.dryRun = Self.missing }
-        await world.releaseReports()
-        await comparing.value
-        await world.releaseDisks()
-        await until("unmounted") { store.panelDevices.first?.zone == .unmounted }
-        XCTAssertEqual(store.panelDevices.first?.card?.figures?.savedPercent, 100)
+            store.isStillMounted = { _ in false }
+            await world.change(slot) { $0.dryRun = Self.missing }
+            if byThePanel {
+                await world.holdDisks()
+                store.unmount(try XCTUnwrap(store.panelDevices.first))
+            }
+            await world.releaseReports()
+            await comparing.value
+            if byThePanel {
+                await world.releaseDisks()
+            } else {
+                await world.change(slot) { $0.device.mountPoint = nil }
+                await store.refresh(.diskWatcher)
+            }
+            await until("unmounted") { store.panelDevices.first?.zone == .unmounted }
+            XCTAssertEqual(store.panelDevices.first?.card?.figures?.savedPercent, 100, "by the panel: \(byThePanel)")
+        }
+    }
+
+    /// Unmount is one click away from the check that follows an import, too, and
+    /// macOS takes a moment. A check that ends before the card has gone has read
+    /// all of it: what it says is what is known, better or worse.
+    func testAComparisonTheCardStayedForIsRemembered() async throws {
+        for (wasSaved, says) in [(false, BarStoreGlyphTests.backedUp), (true, BarStoreGlyphTests.partial)] {
+            let world = World([card(saved: wasSaved, uuid: "A", arrival: 1)])
+            let store = await makeStore(world)
+            await world.holdReports()
+            let comparing = Task { await store.refresh(.panel) }
+            await until("the card is being compared") { await world.reports == 2 }
+
+            await world.holdDisks()
+            store.unmount(try XCTUnwrap(store.panelDevices.first))
+            await world.change(slot) { $0.dryRun = says }
+            await world.releaseReports()
+            await comparing.value
+            await world.releaseDisks()
+            await until("unmounted") { store.panelDevices.first?.zone == .unmounted }
+            let tile = try XCTUnwrap(store.panelDevices.first)
+            XCTAssertEqual(tile.card?.figures, CardFigures(report: says))
+            XCTAssertEqual(EjectQuestion(tile) != nil, wasSaved, "it asks about what is missing now")
+        }
+    }
+
+    func testACardIsMountedWhereItsVolumeIs() {
+        func isMounted(_ path: String) -> Bool {
+            CardInfo(path: path, name: "Untitled", fujifilm: true, dcim: path + "/DCIM", capacity: 0, free: 0).isMounted
+        }
+        XCTAssertTrue(isMounted("/"))
+        XCTAssertFalse(isMounted(folder.path), "a folder that stayed behind")
+        XCTAssertFalse(isMounted(folder.appendingPathComponent("gone").path))
     }
 
     /// Another backup folder has none of the photographs until fujimm says
