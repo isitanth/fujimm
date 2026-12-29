@@ -23,12 +23,16 @@ final class ZoneBoardGlassTests: XCTestCase {
         let window = window(on: rows)
         defer { window.close() }
         turn(for: 0.4)
+        rows.places.removeAll()
         rows.items[0].zone = 1
         // The drop forms, crosses the gap, settles and dissolves.
-        for _ in 0..<12 {
+        for _ in 0..<18 {
             turn(for: 0.1)
             try assertTheGlassIsBehindEverything(in: window)
         }
+        // Gliding, it has been in many places. An item that is replaced where
+        // it goes has been in one or two.
+        XCTAssertGreaterThan(rows.places.count, 2, "nothing travelled, so no drop was looked at")
     }
 
     // MARK: A board in a window
@@ -41,20 +45,36 @@ final class ZoneBoardGlassTests: XCTestCase {
     @Observable
     fileprivate final class Rows {
         var items = [Row(id: 1, zone: 0), Row(id: 2, zone: 0), Row(id: 3, zone: 1)]
+        /// Everywhere item 1 has been.
+        @ObservationIgnored var places: Set<CGFloat> = []
     }
 
     private struct Board: View {
         let rows: Rows
+
+        /// A slow trip, for a slow machine to see more than one step of it.
+        private var theme: GlassMenuTheme {
+            var theme = GlassMenuTheme()
+            theme.motion.travelDuration = 1
+            return theme
+        }
 
         var body: some View {
             ZoneBoard(zones: [0, 1], items: rows.items, zone: { $0.zone }) { zone in
                 Text("Zone \(zone)")
             } tile: { row in
                 Text("Item \(row.id)").padding(8)
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: {
+                        if row.id == 1 { rows.places.insert($0) }
+                    }
             } placeholder: { _ in
                 Text("Nothing here")
             }
+            .glassMenuTheme(theme)
             .environment(\.isPanelOpen, true)
+            // Nothing travels on a Mac that asks for less motion, as GitHub's
+            // do, and there would be no drop to look at.
+            .environment(\._accessibilityReduceMotion, false)
             .padding(24)
         }
     }

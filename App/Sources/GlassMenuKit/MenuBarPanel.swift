@@ -351,15 +351,10 @@ public final class MenuBarPanel: NSObject {
     }
 
     private func makePanel() -> PanelWindow {
-        let room = PanelRoom.standard
         let hosting = NSHostingController(rootView: AnyView(
-            PanelHanging {
-                PanelRoot(presence: presence, content: content)
-                    .padding(EdgeInsets(top: room.top, leading: room.sides, bottom: room.bottom, trailing: room.sides))
-                    .onGeometryChange(for: CGSize.self) { $0.size } action: { [weak self] size in
-                        // Not from inside SwiftUI's own update.
-                        Task { @MainActor in self?.contentDidResize(to: size) }
-                    }
+            PanelRoot(presence: presence, content: content) { [weak self] size in
+                // Not from inside SwiftUI's own update.
+                Task { @MainActor in self?.contentDidResize(to: size) }
             }
         ))
         // This class sizes the window.
@@ -544,7 +539,7 @@ extension MenuBarPanel: @MainActor NSStatusItemExpandedInterfaceDelegate {
 
 @MainActor
 @Observable
-private final class PanelPresence {
+final class PanelPresence {
     var isOpen = false
 }
 
@@ -570,19 +565,28 @@ struct PanelHanging: Layout {
     }
 }
 
-private struct PanelRoot: View {
+/// All that the panel's window holds: the content, the room around its glass,
+/// and what hangs the two from the top.
+struct PanelRoot: View {
     let presence: PanelPresence
     let content: AnyView
+    /// The content took another size, the room around it included.
+    let onResize: (CGSize) -> Void
 
     var body: some View {
-        content
-            .environment(\.isPanelOpen, presence.isOpen)
-            // Only what changes in front of the user moves.
-            .transaction { transaction in
-                guard !presence.isOpen else { return }
-                transaction.animation = nil
-                transaction.disablesAnimations = true
-            }
+        let room = PanelRoom.standard
+        PanelHanging {
+            content
+                .environment(\.isPanelOpen, presence.isOpen)
+                // Only what changes in front of the user moves.
+                .transaction { transaction in
+                    guard !presence.isOpen else { return }
+                    transaction.animation = nil
+                    transaction.disablesAnimations = true
+                }
+                .padding(EdgeInsets(top: room.top, leading: room.sides, bottom: room.bottom, trailing: room.sides))
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { onResize($0) }
+        }
     }
 }
 
