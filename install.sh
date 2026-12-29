@@ -11,7 +11,7 @@ cd "$(dirname "$0")"
 
 if ! command -v swift >/dev/null 2>&1; then
     echo "error: swift was not found on PATH." >&2
-    echo "Install Xcode 15 or later from the App Store, then:" >&2
+    echo "Install Xcode 15.3 or later from the App Store, then:" >&2
     echo "  xcode-select --switch /Applications/Xcode.app" >&2
     exit 1
 fi

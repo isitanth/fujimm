@@ -267,8 +267,7 @@ What that costs, written down so it is not rediscovered as a bug:
   Developer-ID-signed-but-unnotarized app. The install instruction is
   `xattr -dr com.apple.quarantine /Applications/Fujimm.app`. Disabling SIP
   does not help with this: SIP and the quarantine attribute are separate
-  mechanisms, and the author's own machine having SIP off says nothing about
-  anyone else's.
+  mechanisms.
 - **Every rebuild re-asks for removable-volume access.** TCC keys its grant to
   the code signature, and an ad-hoc signature's designated requirement pins
   the cdhash, so a new build is a different app as far as TCC is concerned.

@@ -12,8 +12,8 @@ it still runs on macOS 13.
 Quit FujimmBar and delete `/Applications/FujimmBar.app` before you open Fujimm:
 the two share one identifier, and macOS could open one for the other. The backup
 folder and the settings are kept. If you use **Open at login**, turn it off and on
-again in the settings. macOS may ask again for access to removable volumes: the
-permission is tied to one build.
+again in Fujimm's settings. macOS may ask again for access to removable volumes:
+the permission is tied to one build.
 
 On macOS 14 to 26, stay on 1.2.0, the release tagged `v1.1.2`.
 
@@ -52,7 +52,9 @@ On macOS 14 to 26, stay on 1.2.0, the release tagged `v1.1.2`.
   it without a question. The panel says that a folder could not be read, and
   Eject asks first.
 - Eject also asks about a card that is not mounted, from what its last check
-  said.
+  said. A card that has not been mounted since Fujimm was opened has not been
+  checked: it is ejected without a question, which does not mean that it is
+  saved.
 - With the backup disk unmounted, a card keeps what was last known of it, and
   Back up is off. In 1.2.0 every card then read "Not backed up".
 - **A card is never taken for the one before it.** Every card a Fujifilm camera
@@ -87,13 +89,14 @@ On macOS 14 to 26, stay on 1.2.0, the release tagged `v1.1.2`.
   resuming, mounting, unmounting and ejecting have not been clicked through it
   with a card yet. The copying itself is the CLI's, and has not changed since
   1.2.0.
-- Only the card's DCIM folder is looked at, and in it neither hidden folders nor
-  the ones called PRIVATE, MISC, UPD or FFDB. What another camera wrote there, or
-  elsewhere on the card, is not copied, not counted and not asked about: look
-  before you format such a card.
+- Only the card's DCIM folder is looked at, and in it neither hidden files and
+  folders nor the folders called PRIVATE, MISC, UPD or FFDB. What another camera
+  wrote there, or elsewhere on the card, is not copied, not counted and not asked
+  about: look before you format such a card.
 - The check for free space counts the whole card, files already saved included.
   On a disk that is nearly full, an import that was stopped can be refused
-  although the rest would fit. Back up one day at a time instead.
+  although the rest would fit. The other days can be backed up one at a time; the
+  day that was stopped needs room for all of its files.
 - Quitting Fujimm during a copy stops the copy and leaves a hidden
   `.fujimm-….part` file in the folder it was writing to, which can be deleted.
   The next **Back up** goes on from the last complete file. Press **Stop**
@@ -106,6 +109,9 @@ On macOS 14 to 26, stay on 1.2.0, the release tagged `v1.1.2`.
   **Deep Check** and press **Back up** before you close the panel.
 - When a single day is copied, its files that are already saved count as left to
   copy until fujimm comes to them, so the time left can be too long.
+- In the CLI, `--overwrite` can lose a copy. When two different photographs of one
+  day have the same name, the second replaces the first in the backup and the run
+  reports success. The app never uses that option.
 
 ## 1.2.0
 

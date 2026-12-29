@@ -41,7 +41,9 @@ merge, the tag and the release on purpose.
 1. Merge the release branch into `main` on GitHub, and update the local
    `main`: `git switch main && git pull --ff-only origin main`.
 2. Run `scripts/fresh.sh` on `main`, so the files are built from what the tag
-   will name.
+   will name. Then open the app from the DMG once: its item is in the menu bar,
+   the panel opens, a card shows. The script does not start it, because a
+   packaged app works on the real volumes at once.
 3. Tag and push the tag, written as a full ref: a remote *branch* named
    `v1.1.1` exists beside the tag of that name. The tag is `v` and the version
    the files carry. 1.2.0 was published under `v1.1.2`: there is no `v1.2.0`.
