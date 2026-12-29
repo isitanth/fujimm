@@ -275,7 +275,7 @@ $ fujimm --dry-run --json
  "byDay":[{"day":"2026-08-04","photos":31,"videos":0,"other":0,
            "bytes":2680000000,"planned":10,"skipped":21}],
  "scanned":245,"copied":0,"renamed":0,"skipped":101,"planned":144,"failed":0,
- "bytes":0,"plannedBytes":13000000000,
+ "bytes":0,"plannedBytes":13000000000,"renamedBytes":0,
  "failures":[],"unreadable":[],"unknownExtensions":{"CR3":2},"seconds":1.50}
 ```
 
@@ -295,7 +295,11 @@ destination, so in a dry run it is the top-level `planned` split by day, a
 clean run reports `0` everywhere, and a run that failed or was interrupted
 reports what is still only on the card — including files it never reached.
 `planned == 0` therefore means "nothing of this day is left", whatever ended
-the run. A day a filter removed entirely is absent rather than empty.
+the run, with one exception: a file whose name is taken by another one at the
+destination is in neither figure of a dry run, nor in `plannedBytes`, only in
+the top-level `renamed` and `renamedBytes`. After a dry run, nothing is left when
+`skipped` reaches `photos` + `videos` + `other`. A day a filter removed entirely
+is absent rather than empty.
 
 ### Progress
 
@@ -303,16 +307,19 @@ the run. A day a filter removed entirely is absent rather than empty.
 stdout ahead of the summary:
 
 ```json
-{"event":"progress","index":60,"total":144,"file":"2026-08-05/Photos/DSCF6892.RAF","bytesDone":3420000000,"bytesTotal":12600000000,"rate":123700000,"eta":124}
+{"event":"progress","index":161,"total":245,"skipped":101,"file":"2026-08-05/Photos/DSCF6892.RAF","bytesDone":13070000000,"bytesTotal":22250000000,"bytesSkipped":9650000000,"rate":123700000,"eta":74}
 ```
 
 `index` is the file being copied of `total`, and `file` is where it is headed
 relative to `--dest` — the path it takes absent a name clash, since the `-1`
 suffix is chosen while the file is being written and the line goes out before
 that; the summary's `renamed` count is what reports those. `bytesDone` never
-exceeds `bytesTotal`. `rate` is bytes per second and `eta` seconds remaining,
-both omitted while there is nothing yet to divide by, and both omitted
-altogether in a dry run, where nothing is being copied and a rate computed
+exceeds `bytesTotal`. Both `index` and `bytesDone` count the files passed over
+because the destination has them already: `skipped` is how many so far and
+`bytesSkipped` their bytes, so `bytesDone - bytesSkipped` is what has been
+copied. `rate` is the bytes copied per second and `eta` the seconds remaining,
+if every file not reached yet has to be copied. Both are omitted while nothing
+has been copied, and omitted altogether in a dry run, where a rate computed
 from the bytes scanned would be wrong by orders of magnitude. A line goes out
 as each file starts and at most about every 100 ms while a large one copies;
 the summary is still the last line, interruption included. Without the flag

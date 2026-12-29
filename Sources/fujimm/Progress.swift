@@ -9,10 +9,10 @@ import Foundation
 ///
 /// The line shape is contract (docs/menubar-app.md, "CLI contract"):
 ///
-///     {"event":"progress","index":60,"total":144,
+///     {"event":"progress","index":161,"total":245,"skipped":101,
 ///      "file":"2026-08-05/Photos/DSCF6892.RAF",
-///      "bytesDone":3420000000,"bytesTotal":12600000000,
-///      "rate":123700000,"eta":124}
+///      "bytesDone":13070000000,"bytesTotal":22250000000,"bytesSkipped":9650000000,
+///      "rate":123700000,"eta":74}
 ///
 /// `rate` and `eta` are optional and omitted while there is nothing to divide
 /// by; a consumer that requires them would otherwise be fed a zero or an
@@ -29,6 +29,15 @@ final class ProgressReporter {
     private let minimumInterval: TimeInterval = 0.1
     private var lastTick: Date
 
+    /// What the run has passed over so far, because the destination had it
+    /// already, and how long that took. `index` and the byte counter go past
+    /// these files like past any other, so they are reported apart: a caller
+    /// that shows how much is copied, or how fast, has to leave them out.
+    private var skipped = 0
+    private var bytesSkipped: Int64 = 0
+    private var timeSkipping: TimeInterval = 0
+    private var fileStart: Date
+
     /// Whether `rate` and `eta` are worth stating at all. A dry run copies
     /// nothing, yet its byte counter still advances by each item's size, so a
     /// rate computed from it is the speed of *scanning* — tens of GB/s, with an
@@ -42,6 +51,7 @@ final class ProgressReporter {
         self.totalBytes = totalBytes
         self.start = start
         self.lastTick = start
+        self.fileStart = start
         self.reportsRate = reportsRate
     }
 
@@ -49,6 +59,15 @@ final class ProgressReporter {
     /// is the line that changes `file` and `index`.
     func file(index: Int, path: String, bytesDone: Int64) {
         emit(index: index, path: path, bytesDone: bytesDone)
+        fileStart = lastTick
+    }
+
+    /// The file announced last was at the destination already. Shows from the
+    /// next line on, like the bytes it adds to `bytesDone`.
+    func passedOver(bytes: Int64) {
+        skipped += 1
+        bytesSkipped += bytes
+        timeSkipping += Date().timeIntervalSince(fileStart)
     }
 
     /// Progress inside the file that is currently being copied. Dropped unless
@@ -70,14 +89,18 @@ final class ProgressReporter {
         let done = min(bytesDone, totalBytes)
 
         var line = """
-        {"event":"progress","index":\(index),"total":\(total),\
+        {"event":"progress","index":\(index),"total":\(total),"skipped":\(skipped),\
         "file":\(jsonString(path)),"bytesDone":\(done),\
-        "bytesTotal":\(totalBytes)
+        "bytesTotal":\(totalBytes),"bytesSkipped":\(bytesSkipped)
         """
 
-        let elapsed = now.timeIntervalSince(start)
-        if reportsRate, elapsed > 0.001, done > 0 {
-            let rate = Double(done) / elapsed
+        // The speed of the copying alone. A file passed over adds its size to
+        // `done` in a few milliseconds: counting it made a resumed import start
+        // at several GB/s, with next to nothing left to wait for.
+        let copied = done - bytesSkipped
+        let elapsed = now.timeIntervalSince(start) - timeSkipping
+        if reportsRate, elapsed > 0.001, copied > 0 {
+            let rate = Double(copied) / elapsed
             line += ",\"rate\":\(Int64(rate))"
             if totalBytes > done {
                 line += ",\"eta\":\(Int((Double(totalBytes - done) / rate).rounded()))"

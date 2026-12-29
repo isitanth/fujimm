@@ -312,8 +312,11 @@ for (index, item) in allItems.enumerated() {
     // throughput figure and the JSON just as much as a plain copy's.
     case .copied(let b), .overwritten(let b), .renamed(_, let b):
         copiedBytes += b
-    case .skippedIdentical, .wouldCopy:
+    case .skippedIdentical:
         // Skipped and planned items still advance the byte counter for ETA purposes.
+        doneBytes += item.size
+        reporter?.passedOver(bytes: item.size)
+    case .wouldCopy:
         doneBytes += item.size
     case .failed, .interrupted:
         break
@@ -373,7 +376,7 @@ if options.json {
     "scanned":\(allItems.count),\
     "copied":\(copiedCount),"renamed":\(renamedCount),"skipped":\(skippedCount),\
     "planned":\(plannedCount),"failed":\(failedCount),\
-    "bytes":\(copiedBytes),"plannedBytes":\(plannedBytes),\
+    "bytes":\(copiedBytes),"plannedBytes":\(plannedBytes),"renamedBytes":\(renamedBytes),\
     "failures":[\(failureObjects.joined(separator: ","))],\
     "unreadable":[\(unreadableJSON)],\
     "unknownExtensions":{\(unknownJSON)},\
