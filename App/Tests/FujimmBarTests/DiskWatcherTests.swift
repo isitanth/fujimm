@@ -109,6 +109,30 @@ final class DiskWatcherTests: XCTestCase {
         XCTAssertEqual(DiskSnapshot(bsdName: "disk7", description: nil).traits, "no-device-keys")
     }
 
+    // MARK: The disks attached now
+
+    /// macOS gives a name again once it is free: what tells a card from the
+    /// next one is that the first has left.
+    func testADiskThatTakesANameAgainIsAnotherArrival() throws {
+        let card = DiskSnapshot(bsdName: "disk6s1", description: description(uuid: "6A3B1F7E-2C4D-4E5F-8A9B-0C1D2E3F4A5B"))
+        var disks = AttachedDisks()
+        XCTAssertNil(disks.arrival(of: "disk6s1"))
+
+        disks.update(.appeared, card)
+        let first = try XCTUnwrap(disks.arrival(of: "disk6s1"))
+        disks.update(.changed, card) // mounted, unmounted, renamed
+        XCTAssertEqual(disks.arrival(of: "disk6s1"), first)
+
+        disks.update(.disappeared, card)
+        XCTAssertNil(disks.arrival(of: "disk6s1"))
+        XCTAssertTrue(disks.snapshots.isEmpty)
+
+        disks.update(.appeared, card)
+        XCTAssertNotEqual(disks.arrival(of: "disk6s1"), first)
+        XCTAssertEqual(disks.snapshots["disk6s1"], card)
+        XCTAssertNil(disks.arrival(of: "disk7s1"), "names are counted apart")
+    }
+
     // MARK: Debouncer
 
     /// A burst — the replay at launch, or the whole disk, its partition and

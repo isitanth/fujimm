@@ -64,6 +64,11 @@ struct RemovableDevice: Identifiable, Hashable, Sendable {
     /// From DiskArbitration's description, filled in by BarStore in live
     /// mode; nil in demo mode and for volumes without one.
     var volumeUUID: String? = nil
+    /// Which of the disks that have had this identifier it is, counted by
+    /// DiskWatcher and filled in by BarStore in live mode: macOS gives an
+    /// identifier again once it is free, and a card keeps its UUID through a
+    /// stay in the camera.
+    var arrival: Int? = nil
     /// The disk under it when its identifier does not say: an APFS volume is
     /// on a disk macOS makes up for its container.
     var physicalDisk: String? = nil
@@ -72,6 +77,19 @@ struct RemovableDevice: Identifiable, Hashable, Sendable {
     var isMounted: Bool { mountPoint != nil }
     /// The disk it is on, which is what Eject takes away: disk4 for disk4s1.
     var disk: String { physicalDisk ?? Self.wholeDisk(of: identifier) }
+
+    /// Whether it is the disk seen `before`, which has not left since. What is
+    /// known of a card holds for that long only: the next one can have its
+    /// name, its path and its identifier, and the same one comes back from the
+    /// camera with other files.
+    func isStill(_ before: RemovableDevice) -> Bool {
+        guard identifier == before.identifier else { return false }
+        // Not every listing has the UUID, and the first can come before
+        // DiskArbitration has said anything. Once it has, a disk without an
+        // arrival is one that has just left.
+        if let known = before.volumeUUID, let volumeUUID, volumeUUID != known { return false }
+        return before.arrival == nil || arrival == before.arrival
+    }
 
     static func wholeDisk(of identifier: String) -> String {
         identifier.prefixMatch(of: /disk\d+/).map { String($0.output) } ?? identifier

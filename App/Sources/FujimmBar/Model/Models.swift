@@ -302,6 +302,13 @@ struct CardItem: Identifiable, Hashable, Sendable {
     /// What to hand diskutil: the BSD identifier when known, else the mount path.
     var diskTarget: String { device?.identifier ?? info.path }
 
+    /// Whether it is the card on that volume. By the disk and not by the path:
+    /// every card a Fujifilm camera formats is "Untitled".
+    func isStill(on volume: RemovableDevice?) -> Bool {
+        guard let device else { return true }
+        return volume?.isStill(device) ?? false
+    }
+
     /// How much of the card is in the backup folder, in whole percents; nil
     /// when that is not known.
     var savedPercent: Int? {

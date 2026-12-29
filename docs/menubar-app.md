@@ -435,6 +435,15 @@ that state changes.
   volume that is not mounted, the cards keep what was known of them, Back up is
   disabled and the caption says "Samsung T7 is not mounted". Compared with a
   folder that is not there, every card would read 0 %.
+- **What is known of a card ends when it leaves the reader.** The next one is
+  "Untitled" too, mounted at the same path, often with the same BSD name, and
+  the same card comes back from the camera with other files. If a listing sees
+  only the result (the Mac slept through the change), the card is checked
+  afresh; without the backup disk it says it cannot be, and never "Backed up".
+  DiskWatcher counts how many disks have had each BSD name, and
+  `RemovableDevice.isStill` compares. A dry run reads whatever is at the path
+  by the time it starts: when something else moved before it ended, what it
+  says is shown until the listing that follows and never remembered.
 - **Commands are behind one button** (…): backup folder ⌘O, settings ⌘, and
   quit ⌘Q. Their shortcuts work whenever the panel is open.
 

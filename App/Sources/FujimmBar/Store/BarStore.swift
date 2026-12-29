@@ -81,6 +81,10 @@ final class BarStore {
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var refreshing: Task<Void, Never>?
     @ObservationIgnored private var refreshQueued = false
+    /// The cards whose dry run ended after something else had moved, by
+    /// `CardItem.id`: it reads whatever is at the path by then, which can be
+    /// the next card.
+    @ObservationIgnored private var inDoubt: Set<CardItem.ID> = []
 
     init(
         engine: any FujimmEngine,
@@ -302,11 +306,12 @@ final class BarStore {
             async let cardsResult = engine.listCards()
             var devices = try await devicesResult
             var infos = try await cardsResult
-            // The volume UUID is DiskArbitration's, not the CLI's: it is what
-            // tells a re-inserted card from one that never left.
+            // Which disk it is comes from DiskArbitration, not from the CLI: it
+            // is what tells a re-inserted card from one that never left.
             if let watcher = diskWatcher {
                 for i in devices.indices {
                     devices[i].volumeUUID = watcher.volumeUUID(forBSDName: devices[i].identifier)
+                    devices[i].arrival = watcher.arrival(ofBSDName: devices[i].identifier)
                 }
             }
 
@@ -324,12 +329,18 @@ final class BarStore {
                 }
             }
 
-            let zones = Dictionary(panelDevices.map { ($0.id, $0.zone) }, uniquingKeysWith: { first, _ in first })
-            knownVolumes.remember(cards)
+            let stayed = panelDevices.filter { before in
+                guard let volume = before.volume else { return true }
+                return devices.contains { $0.isStill(volume) }
+            }
+            let zones = Dictionary(stayed.map { ($0.id, $0.zone) }, uniquingKeysWith: { first, _ in first })
+            knownVolumes.remember(cards, inDoubt: inDoubt)
+            inDoubt = []
             let previous = Dictionary(uniqueKeysWithValues: cards.map { ($0.id, $0) })
             cards = infos.map { info in
                 let device = devices.first { $0.mountPoint == info.path }
-                var item = previous[info.id] ?? CardItem(info: info, device: nil, state: .checking, days: [])
+                var item = previous[info.id].flatMap { $0.isStill(on: device) ? $0 : nil }
+                    ?? CardItem(info: info, device: nil, state: .checking, days: [])
                 if item.figures == nil, let last = device.flatMap(knownVolumes.lastCard(on:)) {
                     // Mounted again: what was known of it shows while it is checked.
                     item.figures = last.figures
@@ -379,6 +390,8 @@ final class BarStore {
             } catch {
                 apply(.failure(error), to: info.id)
             }
+            // Good enough to show until the listing that is about to come.
+            if refreshQueued { inDoubt.insert(info.id) }
         }
     }
 
@@ -412,7 +425,8 @@ final class BarStore {
     /// Drops what has been answered: an operation once the listing shows its
     /// result, and the word on one that failed once its volume has moved on.
     /// Nothing outlives its volume: the next one may take its identifier.
-    /// - Parameter zones: where each volume was before this listing.
+    /// - Parameter zones: where each volume that is still there was before
+    ///   this listing.
     private func settleOperations(from zones: [String: PanelZone]) {
         let now = Dictionary(panelDevices.map { ($0.id, $0.zone) }, uniquingKeysWith: { first, _ in first })
         pending = pending.filter { id, operation in
@@ -423,7 +437,7 @@ final class BarStore {
             }
         }
         problems = problems.filter { id, _ in now[id] != nil && now[id] == zones[id] }
-        afterMount = afterMount.filter { id, _ in now[id] != nil }
+        afterMount = afterMount.filter { id, _ in now[id] != nil && zones[id] != nil }
     }
 
     /// A card DiskArbitration has not reported before is an insertion

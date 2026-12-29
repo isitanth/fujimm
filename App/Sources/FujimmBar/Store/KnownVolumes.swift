@@ -58,17 +58,24 @@ struct KnownVolumes: Hashable, Sendable {
 
     /// Before a refresh replaces the panel's cards: the ones it had, with what
     /// their last dry run said.
-    mutating func remember(_ cards: [CardItem]) {
-        for card in cards {
+    /// - Parameter inDoubt: the ones it may not have been about. What was
+    ///   known of those stands, or that nothing is.
+    mutating func remember(_ cards: [CardItem], inDoubt: Set<CardItem.ID> = []) {
+        for var card in cards {
             guard let device = card.device else { continue }
+            if inDoubt.contains(card.id) {
+                guard lastCard(on: device) == nil else { continue }
+                card = CardItem(info: card.info, device: device, state: .checking, days: [])
+            }
             for key in Self.keys(of: device) { lastSeen[key] = card }
         }
     }
 
     /// The card on that volume as it was the last time fujimm listed it, nil
-    /// when it has not since the volume was attached.
+    /// when it has not since the volume was attached. A disk that left and came
+    /// back between two refreshes was never seen missing, so `update` kept it.
     func lastCard(on device: RemovableDevice) -> CardItem? {
-        lastSeen[Self.key(of: device)]
+        lastSeen[Self.key(of: device)].flatMap { $0.isStill(on: device) ? $0 : nil }
     }
 
     func role(of device: RemovableDevice) -> VolumeRole {
