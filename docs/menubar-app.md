@@ -19,15 +19,17 @@ The CLI stays the product. The app makes it usable without a terminal:
 ## Status: 29 December 2026
 
 **1.3.0 is built and tested on a Mac, on demo data. It has not been used with a
-card in the reader, and most of it has not been looked at on the real glass.**
+card in the reader, and on the real glass it has been photographed and filmed
+rather than used.**
 What is left is steps 3, 4 and 6 of `docs/claude-code/liquid-glass-finish.md`.
 
 | | |
 |---|---|
-| Ran, on a Mac | On 28 and 29 December, macOS 27.3.1 and Xcode 27.3: both packages in debug and in release, without a warning; every test (62 for the CLI, 17 for the kit, 288 for the app, one of them skipped on purpose); and `scripts/fresh.sh` down to the DMG, with the icon compiled by `actool`. The bundle has not been installed. |
+| Ran, on a Mac | On 28 and 29 December, macOS 27.3.1 and Xcode 27.3: both packages in debug and in release, without a warning; every test (62 for the CLI, 22 for the kit, 288 for the app, one of them skipped on purpose); and `scripts/fresh.sh` down to the DMG, with the icon compiled by `actool`. The bundle has not been installed. |
 | Looked at | `--snapshot` and `--window-snapshot`, light and dark, on simulated glass: no card, a card backed up, in part, being copied, on its way out, with files left out, two cards, a volume in use, nothing mounted. Not drawn by either: a card that cannot be checked, an empty one, one being checked for the first time, the backup disk missing. `GlassMenuDemo` has not been looked at. |
-| Seen by the author | `--tune` on the real glass, for a couple of minutes on 26 December. What was seen is still to be written down. |
-| To look at | The real glass, light and dark, over a bright wallpaper. A tile travelling between the zones, and three in a row. The panel closing on a second press, on a press on another item, on another app, on Escape. The item lit exactly as long as the panel is open. The glyph in a real menu bar. |
+| On the real glass | On 29 December, photographs and a film of the panel's own window over a made-up wallpaper, on demo data, light and dark: the panel at rest, and a card that mounts and unfolds. Two defects showed there and nowhere else, and both are fixed. The glass was drawn over the content, which could not be read ("Glass", below). And the whole panel jumped down when it grew, by more than 60 pt when a card unfolded, then glided back (`PanelHanging`). |
+| Seen by the author | `--tune` on the real glass, for a couple of minutes on 26 December, with both defects in it. What was seen is still to be written down. |
+| To look at | With the author's own eyes: the real glass over a real wallpaper, and whether the three motion values still hold there. A tile travelling between the zones, and three in a row; how dark its face is on the way; its captions, which turn paler for a quarter of a second while the spring settles. The panel closing on a second press, on a press on another item, on another app, on Escape. The item lit exactly as long as the panel is open. The glyph in a real menu bar. |
 | To do with a card | Everything the panel asks of a real volume: an import, Stop and resume, mount, unmount, eject, and a refusal with its reason. The copying itself is the CLI's, unchanged since 1.2.0 did it with a card (below). |
 
 ### 1.2.0, 11 December 2026
@@ -502,6 +504,10 @@ that state changes.
   system's fills.
 - Glass goes *behind* the content. Wrapped around it, it recolours the green
   and the orange that say what state a card is in.
+- And in a layer that holds nothing else. A `GlassEffectContainer` draws its
+  glass over whatever else is in it, blurred past reading. So a view says where
+  it wants glass (`glassPiece`), and `glassLayer` draws all of it behind the
+  board, in one container, where the pieces can still flow into each other.
 - The panel follows the system's appearance, light or dark, and the user's
   glass setting: untinted, no forced dark. Text is primary or secondary only;
   state colours are on bars and symbols, and every one of them is also said
@@ -560,8 +566,11 @@ simulated glass (`ImageRenderer` cannot draw the real one); `--window-snapshot`
 goes through a real AppKit window, which is where the pager is exercised. The
 real panel is checked on screen with `GLASSMENU_OPEN_PANEL=1 swift run
 FujimmBar`, which opens it at launch so that `screencapture -l <window>` can
-capture it. The geometry, the dismissal rules, the store and every word are
-covered by `GlassMenuKitTests` and `FujimmBarTests`.
+capture it, with the display awake. Do it after any change to what lies on
+what: on simulated glass an unreadable panel looked right in every picture.
+`ZoneBoardGlassTests` reads that order from the layers of a real window. The
+geometry, the dismissal rules, the store and every word are covered by
+`GlassMenuKitTests` and `FujimmBarTests`.
 
 ## Menu bar glyph (15 December 2026)
 

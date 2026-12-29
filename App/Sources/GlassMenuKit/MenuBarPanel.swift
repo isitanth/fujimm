@@ -201,8 +201,7 @@ public final class MenuBarPanel: NSObject {
     // MARK: Size and place
 
     private func frame(under anchor: NSWindow) -> NSRect {
-        // The content is at its ideal size whatever it is offered (makePanel),
-        // so an offer of nothing gives that size back.
+        // Offered nothing, PanelHanging answers with what the content needs.
         let size = hosting?.sizeThatFits(in: .zero) ?? .zero
         let room = PanelRoom.standard
         return PanelPlacement.window(
@@ -354,16 +353,14 @@ public final class MenuBarPanel: NSObject {
     private func makePanel() -> PanelWindow {
         let room = PanelRoom.standard
         let hosting = NSHostingController(rootView: AnyView(
-            PanelRoot(presence: presence, content: content)
-                .padding(EdgeInsets(top: room.top, leading: room.sides, bottom: room.bottom, trailing: room.sides))
-                .fixedSize()
-                .onGeometryChange(for: CGSize.self) { $0.size } action: { [weak self] size in
-                    // Not from inside SwiftUI's own update.
-                    Task { @MainActor in self?.contentDidResize(to: size) }
-                }
-                // The window is taller than the content while the content is
-                // on its way to a smaller size (PanelPlacement.height).
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            PanelHanging {
+                PanelRoot(presence: presence, content: content)
+                    .padding(EdgeInsets(top: room.top, leading: room.sides, bottom: room.bottom, trailing: room.sides))
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { [weak self] size in
+                        // Not from inside SwiftUI's own update.
+                        Task { @MainActor in self?.contentDidResize(to: size) }
+                    }
+            }
         ))
         // This class sizes the window.
         hosting.sizingOptions = []
@@ -549,6 +546,28 @@ extension MenuBarPanel: @MainActor NSStatusItemExpandedInterfaceDelegate {
 @Observable
 private final class PanelPresence {
     var isOpen = false
+}
+
+/// Hangs the panel's content from the top of its window.
+///
+/// The two are not always the same height. The window is taller while the
+/// content is on its way to a smaller size (`PanelPlacement.height`). The
+/// content is taller for the instant between its growing and the window's, and
+/// a hosting view centres what is larger than itself: the whole panel would
+/// jump, and glide back. So this takes the window's size, never more, and the
+/// content runs past the bottom for that instant.
+struct PanelHanging: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let ideal = subviews.first?.sizeThatFits(.unspecified) ?? .zero
+        // Offered nothing, it is being measured (`MenuBarPanel.frame(under:)`).
+        return proposal == .zero ? ideal : proposal.replacingUnspecifiedDimensions(by: ideal)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(
+            at: CGPoint(x: bounds.midX, y: bounds.minY), anchor: .top, proposal: .unspecified
+        )
+    }
 }
 
 private struct PanelRoot: View {
