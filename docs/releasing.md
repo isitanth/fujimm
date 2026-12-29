@@ -27,7 +27,9 @@ agree, runs both test suites, builds both packages in release through
 Then it checks what a downloader gets: both checksums, the archive holding
 exactly `fujimm` and that binary reporting `<v>`, the DMG verifying, mounting,
 holding an `Applications` link and a validly signed app whose `fujimm` and
-`Info.plist` both say `<v>`.
+`Info.plist` both say `<v>`. It also stops if an executable still names the
+folder it was built in, or the archive the account that made it: the linker and
+`tar` write both, and neither belongs in a public file.
 
 `--no-test` skips the test suites; `--clean-only` removes and stops.
 
