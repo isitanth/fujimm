@@ -107,7 +107,7 @@ final class BarStore {
     /// Live (the fujimm binary and diskutil) with `--live` or
     /// FUJIMM_BAR_LIVE=1, demo data otherwise.
     static func makeDefault() -> BarStore {
-        // A bundled app is always live. Nobody double-clicking FujimmBar.app
+        // A bundled app is always live. Nobody double-clicking Fujimm.app
         // passes --live, and the bundle ships its own fujimm in Contents/MacOS
         // for exactly this purpose — without the check, the installed app would
         // open on demo data and show cards that are not in the reader.

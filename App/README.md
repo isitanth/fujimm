@@ -5,7 +5,7 @@ decisions and status: [`docs/menubar-app.md`](../docs/menubar-app.md).
 
 macOS 27 or later, Xcode 27. `GlassMenuDemo` is a replica of the macOS Weather
 panel built only from GlassMenuKit, to keep the kit faithful to it. `FujimmBar`
-is the app.
+is the app, which is called Fujimm once it is bundled.
 
 ```bash
 swift run FujimmBar                        # demo data, no card needed

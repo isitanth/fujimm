@@ -86,7 +86,7 @@ and copies nothing.
 
 Each [release](https://github.com/isitanth/fujimm/releases) carries the CLI
 for Apple silicon (`fujimm-<v>-macos-arm64.tar.gz`) and, from 1.2.0, the menu
-bar app (`FujimmBar-<v>-macos-arm64.dmg`), each with its SHA-256. Or build
+bar app (`Fujimm-<v>-macos-arm64.dmg`), each with its SHA-256. Or build
 from source:
 
 ```bash
@@ -199,7 +199,7 @@ card is not an error, and `fujimm --json && post-process` should proceed. Pass
 `--fail-on-empty` for the old behaviour. An unreadable folder now exits `3` —
 it means photographs are still on the card.
 
-## FujimmBar, the menu bar app
+## Fujimm, the menu bar app
 
 `App/` holds a menu bar app around the same binary, for macOS 27 or later: it
 shows what is on the card, which days are already backed up, and runs the
@@ -212,7 +212,7 @@ not below. **Unmount** and **Mount** send a volume from one to the other.
 when the card holds anything the backup does not, files of a type `fujimm`
 does not copy included.
 
-Download the DMG from the latest release, open it and drag FujimmBar to
+Download the DMG from the latest release, open it and drag Fujimm to
 Applications (then see "signed ad hoc" below), or build it:
 
 ```bash
@@ -252,7 +252,7 @@ be opened", and right-click → Open does not reliably get past that for an
 ad-hoc signature. Clear the flag explicitly:
 
 ```bash
-xattr -dr com.apple.quarantine /Applications/FujimmBar.app
+xattr -dr com.apple.quarantine /Applications/Fujimm.app
 ```
 
 Know what that means before you run it: you are installing an application

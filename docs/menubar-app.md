@@ -1,4 +1,4 @@
-# FujimmBar: fujimm in the menu bar
+# Fujimm, the menu bar app
 
 Design notes, decisions and plan for the menu bar app. The code lives in
 [`App/`](../App); how to work on it with Claude Code is in
@@ -126,7 +126,7 @@ such a volume pairs with no device and `--probe` prints `disk=?` for it.
 ## Architecture
 
 ```
-FujimmBar.app  (SwiftUI app, status item + glass panel via MenuBarPanel, no Dock icon)
+Fujimm.app  (SwiftUI app, status item + glass panel via MenuBarPanel, no Dock icon)
 │
 ├── GlassMenuKit      panel components: design only, no fujimm knowledge
 ├── BarStore          state, refresh triggers, actions        (@Observable, main actor)
@@ -263,7 +263,7 @@ What that costs, written down so it is not rediscovered as a bug:
   downloaded ad-hoc app usually fails with "damaged and can't be opened", and
   right-click → Open does *not* reliably clear it the way it does for a
   Developer-ID-signed-but-unnotarized app. The install instruction is
-  `xattr -dr com.apple.quarantine /Applications/FujimmBar.app`. Disabling SIP
+  `xattr -dr com.apple.quarantine /Applications/Fujimm.app`. Disabling SIP
   does not help with this: SIP and the quarantine attribute are separate
   mechanisms, and the author's own machine having SIP off says nothing about
   anyone else's.
@@ -754,7 +754,7 @@ import's end: the notification already says it.
 ### Demo mode, and how it is checked
 
 `--glyph-demo` (or `FUJIMM_GLYPH_DEMO=1`, for the bundled app:
-`FUJIMM_GLYPH_DEMO=1 /Applications/FujimmBar.app/Contents/MacOS/FujimmBar`)
+`FUJIMM_GLYPH_DEMO=1 /Applications/Fujimm.app/Contents/MacOS/FujimmBar`)
 plays the brief's two storyboards in a loop in the real status item, through
 the real director, whatever the cards, and with Reduce Motion as the system
 has it (the brief's third storyboard is the same with the setting on). Never
@@ -800,7 +800,7 @@ notarization, which was the only part that needed anything the author does not
 already have. The brief was `docs/claude-code/phase-2-ship.md`. In order, with
 the ship line marked:
 
-1. **Done.** `scripts/bundle-app.sh` assembles `FujimmBar.app` (Info.plist
+1. **Done.** `scripts/bundle-app.sh` assembles `Fujimm.app` (Info.plist
    with `LSUIElement`, bundle id, version read from `Options.version`), embeds
    the `fujimm` binary in `Contents/MacOS`, ad-hoc signs the inner binary first
    and then the bundle, and verifies. `LSUIElement` keeps the bundle out of the
@@ -865,7 +865,10 @@ CI builds and tests `App/` on an `xcode-27` runner.
 4. **Interface in English and French**, English being the source language
    like the CLI; the app follows the Mac's language. *Not in 1.2.0, which is
    English only (phase 2, item 7, dropped).*
-5. **Name:** FujimmBar, as a working name.
+5. **Name:** Fujimm (28 December), in Finder, in System Settings and in its
+   notifications. FujimmBar, the working name, stays in the code, in the bundle
+   identifier, which keeps the user's settings and permissions, and as the
+   executable: `Fujimm` beside `fujimm` would be one file on a Mac's disk.
 6. **`byDay` carries no `copied` or `failed`** (1.2.0). The panel asks "is
    this day safe?", and it asks that of a dry run; every key added to a
    contract is one that can never be removed. A real run's outcome is in the

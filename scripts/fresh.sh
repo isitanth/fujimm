@@ -5,7 +5,7 @@
 # dist/:
 #
 #   fujimm-<v>-macos-<arch>.tar.gz      the CLI binary, laid out as 1.1.1's
-#   FujimmBar-<v>-macos-<arch>.dmg      the app, ad-hoc signed, fujimm inside
+#   Fujimm-<v>-macos-<arch>.dmg         the app, ad-hoc signed, fujimm inside
 #   <each of the two>.sha256            `shasum -a 256` output, bare file name
 #   release-notes.md                    the CHANGELOG entry for <v>, downloads
 #
@@ -142,7 +142,7 @@ echo "==> building"
 "$ROOT/scripts/bundle-app.sh" --dmg
 
 CLI_BIN="$ROOT/.build/release/fujimm"
-APP_DMG="$ROOT/App/build/FujimmBar-$VERSION.dmg"
+APP_DMG="$ROOT/App/build/Fujimm-$VERSION.dmg"
 [ -x "$CLI_BIN" ] || { echo "error: missing $CLI_BIN" >&2; exit 1; }
 [ -f "$APP_DMG" ] || { echo "error: missing $APP_DMG" >&2; exit 1; }
 
@@ -159,7 +159,7 @@ trap cleanup EXIT
 echo "==> packaging into dist/"
 mkdir -p "$DIST"
 TARBALL="fujimm-$VERSION-macos-$ARCH.tar.gz"
-DMG="FujimmBar-$VERSION-macos-$ARCH.dmg"
+DMG="Fujimm-$VERSION-macos-$ARCH.dmg"
 
 # A staging folder, COPYFILE_DISABLE and bsdtar's own switches, so the archive
 # holds the binary and nothing else: no ._ AppleDouble files, no extended
@@ -184,15 +184,15 @@ cp "$APP_DMG" "$DIST/$DMG"
 
 - \`$TARBALL\`: the \`fujimm\` command-line tool, for Apple silicon, macOS 13
   or later.
-- \`$DMG\`: FujimmBar, the menu bar app, for Apple silicon, macOS 27 or
+- \`$DMG\`: Fujimm, the menu bar app, for Apple silicon, macOS 27 or
   later. It carries its own \`fujimm\`.
 
-**The app.** Open the DMG and drag FujimmBar to Applications. It is signed ad
+**The app.** Open the DMG and drag Fujimm to Applications. It is signed ad
 hoc and not notarized, so macOS refuses a downloaded copy until you clear the
 quarantine flag:
 
 \`\`\`bash
-xattr -dr com.apple.quarantine /Applications/FujimmBar.app
+xattr -dr com.apple.quarantine /Applications/Fujimm.app
 \`\`\`
 
 **The CLI.** Extract the archive and move \`fujimm\` onto your \`PATH\`. If a
@@ -223,12 +223,12 @@ MNT="$TMP/mnt"
 mkdir "$MNT"
 hdiutil attach "$DIST/$DMG" -readonly -nobrowse -noautoopen -mountpoint "$MNT" -quiet
 [ -L "$MNT/Applications" ] || { echo "error: the DMG has no Applications link" >&2; exit 1; }
-codesign --verify --strict "$MNT/FujimmBar.app"
-GOT="$("$MNT/FujimmBar.app/Contents/MacOS/fujimm" --version)"
+codesign --verify --strict "$MNT/Fujimm.app"
+GOT="$("$MNT/Fujimm.app/Contents/MacOS/fujimm" --version)"
 [ "$GOT" = "fujimm $VERSION" ] || { echo "error: the app's fujimm says '$GOT'" >&2; exit 1; }
-PLIST_VERSION="$(plutil -extract CFBundleShortVersionString raw "$MNT/FujimmBar.app/Contents/Info.plist")"
+PLIST_VERSION="$(plutil -extract CFBundleShortVersionString raw "$MNT/Fujimm.app/Contents/Info.plist")"
 [ "$PLIST_VERSION" = "$VERSION" ] || { echo "error: the app says $PLIST_VERSION" >&2; exit 1; }
-echo "    $DMG: FujimmBar $PLIST_VERSION, signature valid, $GOT inside"
+echo "    $DMG: Fujimm $PLIST_VERSION, signature valid, $GOT inside"
 
 echo
 echo "dist/ for fujimm $VERSION:"

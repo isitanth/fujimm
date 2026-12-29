@@ -365,7 +365,7 @@ struct LoginItemRow: Hashable, Sendable {
             // would leave a login item that breaks when the bundle moves.
             self.init(
                 isOn: status == .enabled, isEnabled: false,
-                note: "Open at login needs FujimmBar in the Applications folder.",
+                note: "Open at login needs Fujimm in the Applications folder.",
                 noteIsError: false, showsApprovalButton: false
             )
             return
@@ -375,7 +375,7 @@ struct LoginItemRow: Hashable, Sendable {
             isOn: status == .enabled,
             isEnabled: status != nil,
             note: error ?? (approval
-                ? "Allow FujimmBar in System Settings, under Login Items."
+                ? "Allow Fujimm in System Settings, under Login Items."
                 : nil),
             noteIsError: error != nil,
             showsApprovalButton: approval

@@ -20,7 +20,7 @@ agree, runs both test suites, builds both packages in release through
 | File | What it is |
 |---|---|
 | `fujimm-<v>-macos-arm64.tar.gz` | the CLI binary alone, the layout of every earlier release |
-| `FujimmBar-<v>-macos-arm64.dmg` | the app, ad-hoc signed, with its own `fujimm` inside |
+| `Fujimm-<v>-macos-arm64.dmg` | the app, ad-hoc signed, with its own `fujimm` inside |
 | `*.sha256` | `shasum -a 256` output with the bare file name, one per archive |
 | `release-notes.md` | the CHANGELOG entry for `<v>`, then the download instructions |
 

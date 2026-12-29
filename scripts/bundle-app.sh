@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Assemble App/build/FujimmBar.app from the two packages, ad-hoc signed.
+# Assemble App/build/Fujimm.app from the two packages, ad-hoc signed.
 #
 # There is no paid Apple Developer account and there will not be one (see
 # docs/menubar-app.md, decision 7), so the bundle is signed with `codesign
@@ -18,7 +18,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP="$ROOT/App"
 BUILD="$APP/build"
-BUNDLE="$BUILD/FujimmBar.app"
+BUNDLE="$BUILD/Fujimm.app"
 CONTENTS="$BUNDLE/Contents"
 
 DO_INSTALL=0
@@ -65,6 +65,9 @@ echo "==> assembling $BUNDLE"
 rm -rf "$BUNDLE"
 mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
 
+# The app is Fujimm everywhere a person reads its name, and its executable is
+# not: beside `fujimm`, on a disk that does not tell case apart, `Fujimm` would
+# be the same file.
 cp "$APP_BIN" "$CONTENTS/MacOS/FujimmBar"
 # The app runs this copy, not whatever is on PATH, so the two can never drift
 # apart: CLIEngine.locate() looks in the bundle first. FUJIMM_PATH still
@@ -101,9 +104,9 @@ cat > "$CONTENTS/Info.plist" <<'PLIST'
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>FujimmBar</string>
+    <string>Fujimm</string>
     <key>CFBundleDisplayName</key>
-    <string>FujimmBar</string>
+    <string>Fujimm</string>
     <key>CFBundleIdentifier</key>
     <string>com.isitanth.FujimmBar</string>
     <key>CFBundleExecutable</key>
@@ -158,29 +161,31 @@ fi
 if [ "$DO_INSTALL" = 1 ]; then
     echo "==> installing to /Applications"
     # Quit a running copy first, or the copy lands under a running binary.
-    osascript -e 'tell application "FujimmBar" to quit' 2>/dev/null || true
+    osascript -e 'tell application id "com.isitanth.FujimmBar" to quit' 2>/dev/null || true
     pkill -x FujimmBar 2>/dev/null || true
-    rm -rf "/Applications/FujimmBar.app"
-    cp -R "$BUNDLE" "/Applications/FujimmBar.app"
-    echo "    /Applications/FujimmBar.app"
+    # FujimmBar.app is what it was called before. Left beside the new one it
+    # would be a second app with the same identifier.
+    rm -rf "/Applications/FujimmBar.app" "/Applications/Fujimm.app"
+    cp -R "$BUNDLE" "/Applications/Fujimm.app"
+    echo "    /Applications/Fujimm.app"
 fi
 
 if [ "$DO_DMG" = 1 ]; then
     echo "==> building DMG"
     STAGE="$BUILD/dmg"
-    rm -rf "$STAGE" "$BUILD/FujimmBar-$VERSION.dmg"
+    rm -rf "$STAGE" "$BUILD/Fujimm-$VERSION.dmg"
     mkdir -p "$STAGE"
-    cp -R "$BUNDLE" "$STAGE/FujimmBar.app"
+    cp -R "$BUNDLE" "$STAGE/Fujimm.app"
     ln -s /Applications "$STAGE/Applications"
     # hdiutil create fails now and then with "Resource busy" while XProtect
     # or Spotlight is still reading the freshly copied bundle. Retry on any
     # failure, with a clean slate each time, rather than match the message:
     # hdiutil prints it in the system language ("Ressource occupée" here), so
     # a text match would never fire. A real failure costs 14 s more.
-    DMG_OUT="$BUILD/FujimmBar-$VERSION.dmg"
+    DMG_OUT="$BUILD/Fujimm-$VERSION.dmg"
     for wait in 2 4 8 0; do
         rm -f "$DMG_OUT"
-        if OUT="$(hdiutil create -srcfolder "$STAGE" -volname "FujimmBar $VERSION" \
+        if OUT="$(hdiutil create -srcfolder "$STAGE" -volname "Fujimm $VERSION" \
                 -format UDZO "$DMG_OUT" 2>&1)"; then
             break
         fi
@@ -193,11 +198,11 @@ if [ "$DO_DMG" = 1 ]; then
         sleep "$wait"
     done
     rm -rf "$STAGE"
-    echo "    $BUILD/FujimmBar-$VERSION.dmg"
+    echo "    $BUILD/Fujimm-$VERSION.dmg"
 fi
 
 echo
-echo "FujimmBar $VERSION — $BUNDLE"
+echo "Fujimm $VERSION — $BUNDLE"
 echo "ad-hoc signed, not notarized: anyone who DOWNLOADS this needs"
-echo "  xattr -dr com.apple.quarantine /Applications/FujimmBar.app"
+echo "  xattr -dr com.apple.quarantine /Applications/Fujimm.app"
 echo "Copying it locally, as --install does, sets no quarantine flag."

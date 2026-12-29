@@ -1,8 +1,8 @@
 # fujimm: notes for Claude Code
 
 fujimm sorts a Fujifilm card into per-day Photos/Videos folders, copy-only.
-Swift, macOS 13+, zero dependencies. A menu bar app (FujimmBar) is built
-on top of it in `App/`.
+Swift, macOS 13+, zero dependencies. A menu bar app is built on top of it in
+`App/`: Fujimm for its users, FujimmBar in the code.
 
 Read before changing anything: `README.md` (behaviour, exit codes),
 `docs/menubar-app.md` (app plan, decisions, CLI contract, current status).
