@@ -20,7 +20,7 @@ agree, runs both test suites, builds both packages in release through
 | File | What it is |
 |---|---|
 | `fujimm-<v>-macos-arm64.tar.gz` | the CLI binary alone, the layout of every earlier release |
-| `FujimmBar-<v>-macos-arm64.dmg` | the app, ad-hoc signed, with its own `fujimm` inside |
+| `Fujimm-<v>-macos-arm64.dmg` | the app, ad-hoc signed, with its own `fujimm` inside |
 | `*.sha256` | `shasum -a 256` output with the bare file name, one per archive |
 | `release-notes.md` | the CHANGELOG entry for `<v>`, then the download instructions |
 
@@ -33,25 +33,26 @@ holding an `Applications` link and a validly signed app whose `fujimm` and
 
 ## Publish
 
-The author's steps, in this order. Claude Code's project settings deny all of
-them on purpose.
+The author's steps, in this order. Claude Code's project settings deny the
+merge, the tag and the release on purpose.
 
 1. Merge the release branch into `main` on GitHub, and update the local
    `main`: `git switch main && git pull --ff-only origin main`.
 2. Run `scripts/fresh.sh` on `main`, so the files are built from what the tag
    will name.
 3. Tag and push the tag, written as a full ref: a remote *branch* named
-   `v1.1.1` exists beside the tag of that name.
+   `v1.1.1` exists beside the tag of that name. The tag is `v` and the version
+   the files carry. 1.2.0 was published under `v1.1.2`: there is no `v1.2.0`.
 
    ```bash
-   git tag -a v1.2.0 -m "fujimm 1.2.0"
-   git push origin refs/tags/v1.2.0
+   git tag -a v1.3.0 -m "fujimm 1.3.0"
+   git push origin refs/tags/v1.3.0
    ```
 
 4. Create the release from `dist/`:
 
    ```bash
-   gh release create v1.2.0 --verify-tag --title "fujimm 1.2.0" \
+   gh release create v1.3.0 --verify-tag --title "fujimm 1.3.0" \
        --notes-file dist/release-notes.md \
        dist/*.tar.gz dist/*.dmg dist/*.sha256
    ```

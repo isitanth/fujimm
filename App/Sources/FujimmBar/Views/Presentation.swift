@@ -21,8 +21,16 @@ enum Fmt {
         return value.formatted(.number.precision(.fractionLength(0...digits))) + " " + units[unit]
     }
 
-    static func percent(_ x: Double) -> String {
-        x.formatted(.percent.precision(.fractionLength(0)))
+    /// "22 of 128 GB", or "388 GB of 1 TB" when the units differ.
+    static func bytes(_ used: Int64, of total: Int64) -> String {
+        let used = bytes(used), total = bytes(total)
+        guard let space = used.lastIndex(of: " "), total.hasSuffix(used[space...]) else { return "\(used) of \(total)" }
+        return "\(used[..<space]) of \(total)"
+    }
+
+    /// Whole percents, as the locale writes them: "41%", "41 %".
+    static func percent(_ whole: Int) -> String {
+        whole.formatted(.percent)
     }
 
     static func rate(_ bytesPerSecond: Double) -> String {
@@ -50,19 +58,6 @@ enum Fmt {
 }
 
 extension BackupState {
-    var icon: PanelIcon {
-        switch self {
-        case .unknown: .symbol("questionmark.circle")
-        case .checking: .pulsing("arrow.triangle.2.circlepath")
-        case .empty: .symbol("sdcard")
-        case .notBackedUp: .tinted("exclamationmark.circle.fill", .orange)
-        case .partial: .tinted("circle.lefthalf.filled", .yellow)
-        case .backedUp: .palette("checkmark.circle.fill", .white, .green)
-        case .importing: .pulsing("arrow.down.circle.fill", .cyan)
-        case .failed: .tinted("xmark.octagon.fill", .red)
-        }
-    }
-
     var title: String {
         switch self {
         case .unknown: "Not checked"
@@ -71,63 +66,247 @@ extension BackupState {
         case .notBackedUp: "Not backed up"
         case .partial: "Partly backed up"
         case .backedUp: "Backed up"
+        case .backedUpExcept(let files, _): files > 0 ? "Backed up, with files left out" : "Nothing to copy"
         case .importing: "Importing…"
-        case .failed: "Error"
+        case .failed: "Could not be checked"
         }
     }
 
-    var detail: String? {
+    /// The colour of the bar. The words beside it say the same thing: colour
+    /// is never the only sign.
+    var tint: Color {
         switch self {
-        case .notBackedUp(let files, let bytes):
-            "\(Fmt.files(files)) · \(Fmt.bytes(bytes))"
-        case .partial(let done, let total, _):
-            "✓ \(done)  ↓ \(total - done)"
-        case .backedUp(let files):
-            Fmt.files(files)
-        case .importing(let p):
-            p.eta.map { "\(Fmt.rate(p.bytesPerSecond)) · \(Fmt.duration($0))" } ?? Fmt.rate(p.bytesPerSecond)
-        default:
-            nil
+        case .backedUp: .green
+        case .notBackedUp, .partial, .backedUpExcept: .orange
+        case .importing: .accentColor
+        case .failed: .red
+        case .checking, .empty, .unknown: .secondary
+        }
+    }
+}
+
+extension Leftovers {
+    /// Why something stays on the card: "fujimm does not copy these .CR3
+    /// files", "1 folder could not be read". Empty when nothing does. "These",
+    /// because it does copy an .XMP that sits beside its photo, and counts
+    /// here only the ones that do not.
+    var explanation: String {
+        var reasons: [String] = []
+        if unreadableFolders > 0 {
+            reasons.append(unreadableFolders == 1
+                ? "1 folder could not be read"
+                : "\(unreadableFolders) folders could not be read")
+        }
+        if files > 0 { reasons.append("fujimm does not copy these \(kinds)") }
+        return reasons.joined(separator: ", ")
+    }
+
+    /// ".CR3 files", ".CR3 and .XMP files", ".CR3, .XMP and other files": the
+    /// most numerous first, then by name.
+    private var kinds: String {
+        let noExtension = "(none)"
+        let named = extensions
+            .filter { $0.key != noExtension && $0.value > 0 }
+            .sorted { ($1.value, $0.key) < ($0.value, $1.key) }
+            .map { "." + $0.key }
+        guard !named.isEmpty else { return "files without an extension" }
+        let hasOthers = named.count > 2 || extensions[noExtension, default: 0] > 0
+        let shown = named.prefix(2) + (hasOthers ? ["other"] : [])
+        return shown.dropLast().joined(separator: ", ")
+            + (shown.count > 1 ? " and " : "") + shown.last! + " files"
+    }
+}
+
+/// Where the backup goes, in words: a volume of its own by its name, a folder
+/// on the startup disk as what it is.
+enum BackupPlace: Hashable, Sendable {
+    case volume(String)
+    case folder
+
+    init(_ destination: URL) {
+        self = DestinationInfo.externalVolumeName(of: destination).map(Self.volume) ?? .folder
+    }
+
+    /// "144 files to copy" + this.
+    var to: String {
+        switch self {
+        case .volume(let name): "to \(name)"
+        case .folder: "to the backup folder"
         }
     }
 
-    /// The big number in the header.
-    var heroValue: String {
+    /// "All 245 files are" + this.
+    var on: String {
         switch self {
-        case .importing(let p): Fmt.percent(p.fraction)
-        case .empty: "—"
-        case .unknown, .checking, .failed: "…"
-        default: coverage.map(Fmt.percent) ?? "…"
-        }
-    }
-
-    /// The value column of the card's list row.
-    var shortValue: String {
-        switch self {
-        case .empty: "Empty"
-        case .failed: "Error"
-        default: heroValue
+        case .volume(let name): "on \(name)"
+        case .folder: "in the backup folder"
         }
     }
 }
 
 extension CardItem {
-    var coverageSubtitle: String {
+    /// The line under the bar: what there is to do, or why there is nothing.
+    /// Nil when `warning` says it all.
+    func caption(_ place: BackupPlace) -> String? {
         switch state {
-        case .partial(let done, let total, let remaining):
-            "\(done) of \(total) files saved · \(Fmt.bytes(remaining)) to copy"
-        case .notBackedUp(let files, let bytes):
-            "None of \(Fmt.files(files)) saved yet · \(Fmt.bytes(bytes))"
+        case .notBackedUp(let files, _):
+            files > 0 ? "\(Fmt.files(files)) to copy \(place.to)" : nil
+        case .partial(let done, let total, _):
+            total > done ? "\(Fmt.files(total - done)) to copy \(place.to)" : nil
         case .backedUp(let files):
-            files == 1 ? "The file is in the backup folder" : "All \(Fmt.files(files)) are in the backup folder"
+            files == 1 ? "The file is \(place.on)" : "All \(Fmt.files(files)) are \(place.on)"
+        case .backedUpExcept:
+            nil
         case .checking:
-            "Comparing the card with the backup folder…"
+            "Comparing the card with the backup…"
+        case .importing(let progress):
+            progress.statusLine
         case .empty:
             "No photos or videos on this card"
         case .failed(let message):
             message
-        case .unknown, .importing:
+        case .unknown:
             "Not checked yet"
+        }
+    }
+
+    /// What stays on the card whatever is copied, and why.
+    var warning: String? {
+        guard let leftovers = figures?.leftovers, !leftovers.isEmpty else { return nil }
+        return leftovers.explanation
+    }
+
+    /// Opposite the percentage: "13 GB left", "2m 4s left", "3 files left out".
+    var remainder: String? {
+        switch state {
+        case .notBackedUp(let files, let bytes):
+            Self.left(files: files, bytes: bytes)
+        case .partial(let done, let total, let bytes):
+            Self.left(files: total - done, bytes: bytes)
+        case .importing(let progress):
+            progress.eta.map { "\(Fmt.duration($0)) left" }
+        case .backedUp:
+            "Nothing left"
+        case .backedUpExcept(_, let leftovers):
+            "\(Fmt.files(leftovers.files)) left out"
+        case .checking, .empty, .failed, .unknown:
+            nil
+        }
+    }
+
+    private static func left(files: Int, bytes: Int64) -> String? {
+        if bytes > 0 { return "\(Fmt.bytes(bytes)) left" }
+        return files > 0 ? "\(Fmt.files(files)) left" : nil
+    }
+}
+
+extension ImportProgress {
+    /// "60 of 144 · DSCF6892.RAF · 124 MB/s"
+    var statusLine: String {
+        var parts: [String] = []
+        if total > 0 { parts.append("\(index) of \(total)") }
+        parts.append((file as NSString).lastPathComponent)
+        if bytesPerSecond > 0 { parts.append(Fmt.rate(bytesPerSecond)) }
+        return parts.joined(separator: " · ")
+    }
+}
+
+extension PanelZone {
+    var title: String {
+        switch self {
+        case .mounted: "Mounted"
+        case .unmounted: "Not mounted"
+        }
+    }
+
+    /// Shown when no volume is in it.
+    var placeholder: String {
+        switch self {
+        case .mounted: "Nothing mounted"
+        case .unmounted: "Nothing here"
+        }
+    }
+}
+
+extension PanelDevice {
+    /// Filled while mounted, an outline while not: the zone is not the only
+    /// sign.
+    var symbol: String {
+        let name = isCard || volume?.isInSDSlot == true ? "sdcard" : "externaldrive"
+        return isMounted ? name + ".fill" : name
+    }
+
+    /// The line under the name.
+    func subtitle(isBackupDisk: Bool) -> String {
+        switch zone {
+        case .mounted:
+            if let info = card?.info {
+                return "\(info.fujifilm ? "Fujifilm" : "Camera") card · "
+                    + Fmt.bytes(info.capacity - info.free, of: info.capacity)
+            }
+            guard let volume else { return "" }
+            if isBackupDisk {
+                return "Backup disk · " + (volume.freeSpace.map { "\(Fmt.bytes($0)) free" } ?? Fmt.bytes(volume.totalSize))
+            }
+            let used = volume.freeSpace.map { Fmt.bytes(volume.totalSize - $0, of: volume.totalSize) }
+            return "\(volume.busProtocol ?? "External") · " + (used ?? Fmt.bytes(volume.totalSize))
+        case .unmounted:
+            let size = Fmt.bytes(volume?.totalSize ?? 0)
+            if isBackupDisk { return "Backup disk · \(size)" }
+            guard isCard else { return "\(volume?.busProtocol ?? "External") · \(size)" }
+            return "Card · " + (card?.figures?.savedPercent.map { "\(Fmt.percent($0)) saved" } ?? size)
+        }
+    }
+
+    /// What VoiceOver says when it has changed zone.
+    var arrival: String {
+        switch zone {
+        case .mounted: "\(name) mounted"
+        case .unmounted: "\(name) unmounted"
+        }
+    }
+}
+
+extension DiskOperation {
+    /// What VoiceOver says while it runs, before the volume's name.
+    var inProgress: String {
+        switch self {
+        case .mount: "Mounting"
+        case .unmount: "Unmounting"
+        case .eject: "Ejecting"
+        }
+    }
+
+    /// Why it did not work, from diskutil's own message: "Not unmounted: in
+    /// use by Photos". A volume in use is the usual reason, and diskutil
+    /// names the process by its path.
+    func problem(_ message: String) -> String {
+        let what = switch self {
+        case .mount: "Not mounted"
+        case .unmount: "Not unmounted"
+        case .eject: "Not ejected"
+        }
+        return "\(what): " + (Self.user(in: message).map { "in use by \($0)" } ?? Notice.reason(message))
+    }
+
+    /// "Photos" in "... dissented by PID 437 (/Applications/Photos.app/...)".
+    private static func user(in message: String) -> String? {
+        guard let match = message.firstMatch(of: /dissented by PID \d+ \((\/.+)\)/) else { return nil }
+        let parts = match.1.split(separator: "/")
+        let app = parts.first { $0.hasSuffix(".app") }?.dropLast(".app".count)
+        return (app ?? parts.last).map(String.init)
+    }
+}
+
+extension ImportOutcome {
+    /// What the card's tile says of an import that did not go to the end; nil
+    /// when there is nothing to explain.
+    var problem: String? {
+        switch self {
+        case .finished, .stopped: nil
+        case .incomplete(let summary): Notice.problems(summary)
+        case .failed(let message): Notice.reason(message)
+        case .interrupted: "Interrupted before the end. Back up again to resume."
         }
     }
 }
@@ -136,62 +315,18 @@ extension DayState {
     var icon: PanelIcon {
         switch self {
         case .backedUp: .palette("checkmark.circle.fill", .white, .green)
-        case .partial: .tinted("circle.lefthalf.filled", .yellow)
+        case .partial: .tinted("circle.lefthalf.filled", .orange)
         case .missing: .symbol("circle.dashed")
         case .unknown: .symbol("circle")
         }
     }
 
-    var caption: String? {
-        if case .partial(let left) = self { return "\(left) left" }
-        return nil
-    }
-}
-
-extension Gradient {
-    /// Red (nothing saved) to green (everything saved), for the coverage marker.
-    static let coverage = Gradient(colors: [
-        Color(red: 0.95, green: 0.30, blue: 0.25),
-        Color(red: 1.00, green: 0.60, blue: 0.15),
-        Color(red: 1.00, green: 0.85, blue: 0.20),
-        Color(red: 0.40, green: 0.85, blue: 0.35),
-    ])
-
-    static let importProgress = Gradient(colors: [
-        Color(red: 0.25, green: 0.55, blue: 1.00),
-        Color(red: 0.30, green: 0.85, blue: 0.95),
-    ])
-}
-
-extension BackupState {
-    var tint: Color {
-        switch self {
-        case .backedUp: .green
-        case .partial: .yellow
-        case .notBackedUp: .orange
-        case .importing, .checking: .cyan
-        case .failed: .red
-        case .empty, .unknown: .secondary
-        }
-    }
-}
-
-extension DayState {
     var title: String {
         switch self {
-        case .backedUp: "Backed up"
-        case .partial(let left): "\(left) left"
-        case .missing: "Not backed up"
-        case .unknown: "Not checked"
-        }
-    }
-
-    var tint: Color {
-        switch self {
-        case .backedUp: .green
-        case .partial: .yellow
-        case .missing: .orange
-        case .unknown: .secondary
+        case .backedUp: "backed up"
+        case .partial(let left): "\(Fmt.files(left)) left"
+        case .missing: "not backed up"
+        case .unknown: "not checked"
         }
     }
 
@@ -201,13 +336,6 @@ extension DayState {
         case .backedUp, .unknown: false
         }
     }
-}
-
-extension Gradient {
-    static let capacity = Gradient(colors: [
-        Color(red: 0.55, green: 0.62, blue: 0.80),
-        Color(red: 0.70, green: 0.78, blue: 0.95),
-    ])
 }
 
 // MARK: - Settings: open at login
@@ -237,7 +365,7 @@ struct LoginItemRow: Hashable, Sendable {
             // would leave a login item that breaks when the bundle moves.
             self.init(
                 isOn: status == .enabled, isEnabled: false,
-                note: "Open at login needs FujimmBar in the Applications folder.",
+                note: "Open at login needs Fujimm in the Applications folder.",
                 noteIsError: false, showsApprovalButton: false
             )
             return
@@ -247,7 +375,7 @@ struct LoginItemRow: Hashable, Sendable {
             isOn: status == .enabled,
             isEnabled: status != nil,
             note: error ?? (approval
-                ? "Allow FujimmBar in System Settings, under Login Items."
+                ? "Allow Fujimm in System Settings, under Login Items."
                 : nil),
             noteIsError: error != nil,
             showsApprovalButton: approval
@@ -334,6 +462,8 @@ struct Notice: Hashable, Sendable {
             files == 1
                 ? "Backed up · the file is in the backup folder"
                 : "Backed up · all \(Fmt.files(files)) are in the backup folder"
+        case .backedUpExcept(_, let leftovers):
+            "\(state.title) · \(leftovers.explanation)"
         case .empty:
             "No photos or videos on this card"
         case .failed(let message):
@@ -343,19 +473,23 @@ struct Notice: Hashable, Sendable {
         }
     }
 
-    /// "Copied 8 files · 3.5 GB · 37s", or that nothing was new.
+    /// "Copied 8 files · 3.5 GB · 37s", or that nothing was new; and what the
+    /// run left on the card, since "finished" reads as safe to format.
     private static func figures(_ summary: RunSummary) -> String {
         let copied = (summary.copied ?? 0) + (summary.renamed ?? 0)
-        guard copied > 0 else { return "Nothing new to copy" }
-        var parts = ["Copied \(Fmt.files(copied))"]
-        if let bytes = summary.bytes { parts.append(Fmt.bytes(bytes)) }
-        if let seconds = summary.seconds { parts.append(Fmt.duration(seconds.rounded())) }
+        var parts = [copied > 0 ? "Copied \(Fmt.files(copied))" : "Nothing new to copy"]
+        if copied > 0 {
+            if let bytes = summary.bytes { parts.append(Fmt.bytes(bytes)) }
+            if let seconds = summary.seconds { parts.append(Fmt.duration(seconds.rounded())) }
+        }
+        let leftOut = Leftovers(report: summary).files
+        if leftOut > 0 { parts.append("\(Fmt.files(leftOut)) left out") }
         return parts.joined(separator: " · ")
     }
 
     /// Exit 3: how many files failed and folders could not be read, and the
     /// first reason, so the notification says what to look at.
-    private static func problems(_ summary: RunSummary) -> String {
+    static func problems(_ summary: RunSummary) -> String {
         let failures = summary.failures ?? []
         let unreadable = summary.unreadable ?? []
         var counts: [String] = []
@@ -397,5 +531,49 @@ struct Notice: Hashable, Sendable {
 
     private static func capitalizedFirst(_ s: String) -> String {
         s.prefix(1).uppercased() + s.dropFirst()
+    }
+}
+
+// MARK: - Menu bar glyph
+
+extension GlyphSummary {
+    /// The status item's accessibility label and tooltip: one per state,
+    /// set when the glyph changes, never per frame (research/motion.md,
+    /// MR17). Never "button" or "icon": VoiceOver says what the item is.
+    /// "fujimm, no card", "fujimm, importing, 40 percent",
+    /// "fujimm, 2 cards, importing, 40 percent".
+    var accessibilityDescription: String {
+        guard count > 1 else { return "fujimm, " + phrase(withCard: true) }
+        return "fujimm, \(count) cards, " + phrase(withCard: false)
+    }
+
+    /// What the state says, in the panel's words. With several cards the
+    /// count says which cards are meant, so "card" is dropped.
+    private func phrase(withCard: Bool) -> String {
+        let card = withCard ? "card " : ""
+        switch state {
+        case .noCard:
+            return "no card"
+        case .notMounted:
+            // The stand-in may not be a card, and the panel does not call it
+            // one either.
+            return (withCard ? (detail == .standIn ? "volume " : "card ") : "") + "not mounted"
+        case .checking:
+            return withCard ? "checking card" : "checking"
+        case .toBackUp:
+            return card + (detail == .partlyBackedUp ? "partly backed up" : "not backed up")
+        case .copying(let step):
+            return "importing, \(min(max(step, 0), 10) * 10) percent"
+        case .copied:
+            return card + "backed up"
+        case .empty:
+            return withCard ? "nothing to import on the card" : "nothing to import"
+        case .incomplete:
+            return detail == .leftovers
+                ? card + "backed up, except files fujimm does not copy"
+                : "import incomplete"
+        case .error:
+            return detail == .checkFailed ? card + "could not be checked" : "import failed"
+        }
     }
 }

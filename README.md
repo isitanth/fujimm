@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="design/identity/logotype/lockup-horizontal-dark.svg">
+  <img alt="fujimm" src="design/identity/logotype/lockup-horizontal.svg" width="300">
+</picture>
+
 # fujimm (fuji media manager)
 
 Current feature is to sort a Fujifilm card into per-day folders over a simple CLI command.
@@ -80,9 +85,10 @@ and copies nothing.
 ## Install
 
 Each [release](https://github.com/isitanth/fujimm/releases) carries the CLI
-for Apple silicon (`fujimm-<v>-macos-arm64.tar.gz`) and, from 1.2.0, the menu
-bar app (`FujimmBar-<v>-macos-arm64.dmg`), each with its SHA-256. Or build
-from source:
+for Apple silicon (`fujimm-<v>-macos-arm64.tar.gz`) and the menu bar app
+(`Fujimm-<v>-macos-arm64.dmg`, for macOS 27), each with its SHA-256. On macOS 14
+to 26, take `FujimmBar-1.2.0-macos-arm64.dmg` from the release tagged `v1.1.2`.
+Or build from source:
 
 ```bash
 git clone https://github.com/isitanth/fujimm.git
@@ -92,7 +98,7 @@ cd fujimm
 
 Builds a release binary and puts it on your `PATH`. macOS 13+, Swift 5.9+, no
 dependencies — `swift build` works offline and links only against system
-frameworks. `scripts/fresh.sh` (Swift 6.2+) removes every earlier build, tests
+frameworks. `scripts/fresh.sh` (Xcode 27) removes every earlier build, tests
 both packages and produces the release files in `dist/`; see
 [docs/releasing.md](docs/releasing.md).
 
@@ -132,15 +138,17 @@ Everything else follows from that:
 - Each file is streamed to a temporary `.part` **in the destination** and renamed
   into place only once complete, so an interrupted run never leaves a truncated
   file wearing a real name. Ctrl-C is safe; re-run to resume.
-- Already-imported files are detected by size — by SHA-256 under `--verify` — and
-  skipped, so re-running costs nothing.
+- Already-imported files are detected by size, date and a checksum of their first
+  and last 64 KB — by the SHA-256 of the whole file under `--verify` — and
+  skipped, so re-running costs next to nothing.
 - An existing destination file is never clobbered. Same name, different bytes
   means the new copy lands beside it as `DSCF6803-1.RAF`. `--overwrite` opts out.
 - The camera's timestamps are carried onto the copies, so the sorted tree still
   sorts by capture time.
-- `FFDB/` and `UPD/` (the camera's own database and firmware folders) and the
-  `._*` stubs are skipped. Unrecognised extensions are *reported*, never silently
-  dropped; `--other` copies them into `Other/`.
+- `FFDB/` and `UPD/` (the camera's own database and firmware folders), `MISC/`,
+  `PRIVATE/`, hidden folders and the `._*` stubs are skipped, and the summary does
+  not count them. Unrecognised extensions are *reported*, never silently dropped;
+  `--other` copies them into `Other/`.
 
 ## Formats
 
@@ -194,14 +202,22 @@ card is not an error, and `fujimm --json && post-process` should proceed. Pass
 `--fail-on-empty` for the old behaviour. An unreadable folder now exits `3` —
 it means photographs are still on the card.
 
-## FujimmBar, the menu bar app
+## Fujimm, the menu bar app
 
-`App/` holds a menu bar app around the same binary: it shows what is on the
-card, which days are already backed up, and runs the import with a progress
-bar. It never re-implements any of the import policy — it calls `fujimm` and
-shows the answer.
+`App/` holds a menu bar app around the same binary, for macOS 27 or later: it
+shows what is on the card, which days are already backed up, and runs the
+import with a progress bar. It never re-implements any of the import policy —
+it calls `fujimm` and shows the answer.
 
-Download the DMG from the latest release, open it and drag FujimmBar to
+Its panel has two halves: the volumes that are mounted above, the ones that are
+not below. **Unmount** and **Mount** send a volume from one to the other.
+**Eject** is offered below, and in a right click everywhere. It asks first when,
+at its last check, the card's DCIM folder held anything the backup does not,
+files of a type `fujimm` does not copy included, but not the folders it skips
+(above). A card that has not been mounted since the app started has not been
+checked, and is ejected without a question.
+
+Download the DMG from the latest release, open it and drag Fujimm to
 Applications (then see "signed ad hoc" below), or build it:
 
 ```bash
@@ -241,7 +257,7 @@ be opened", and right-click → Open does not reliably get past that for an
 ad-hoc signature. Clear the flag explicitly:
 
 ```bash
-xattr -dr com.apple.quarantine /Applications/FujimmBar.app
+xattr -dr com.apple.quarantine /Applications/Fujimm.app
 ```
 
 Know what that means before you run it: you are installing an application
@@ -264,15 +280,17 @@ $ fujimm --dry-run --json
  "byDay":[{"day":"2026-08-04","photos":31,"videos":0,"other":0,
            "bytes":2680000000,"planned":10,"skipped":21}],
  "scanned":245,"copied":0,"renamed":0,"skipped":101,"planned":144,"failed":0,
- "bytes":0,"plannedBytes":13000000000,
+ "bytes":0,"plannedBytes":13000000000,"renamedBytes":0,
  "failures":[],"unreadable":[],"unknownExtensions":{"CR3":2},"seconds":1.50}
 ```
 
 `status` is `ok`, `partial` (something failed or could not be read),
 `interrupted`, or `nothing-to-import` — which is a deliberately minimal
-document, `{"schemaVersion":1,"status":"nothing-to-import","imported":0,"failed":0}`,
-with no counts to report. `fujimm --list --json` is its own document again:
-`{"cards":[…]}`, or `{"status":"no-card","cards":[],"imported":0}` with exit 1.
+document with no counts to report, only what stays on the card, since a card
+that holds nothing fujimm copies is not an empty card:
+`{"schemaVersion":1,"status":"nothing-to-import","imported":0,"failed":0,"unreadable":[],"unknownExtensions":{}}`.
+`fujimm --list --json` is its own document again: `{"cards":[…]}`, or
+`{"status":"no-card","cards":[],"imported":0}` with exit 1.
 
 `byDay` is the summary split by shooting day, in day order. `photos`, `videos`
 and `other` count what was scanned for that day and `bytes` is all of it.
@@ -282,7 +300,15 @@ destination, so in a dry run it is the top-level `planned` split by day, a
 clean run reports `0` everywhere, and a run that failed or was interrupted
 reports what is still only on the card — including files it never reached.
 `planned == 0` therefore means "nothing of this day is left", whatever ended
-the run. A day a filter removed entirely is absent rather than empty.
+the run, with one exception: a file whose name is taken by another one at the
+destination is in neither figure of a dry run, nor in `plannedBytes`, only in
+the top-level `renamed` and `renamedBytes`. After a dry run, nothing of a day is
+left when `skipped` reaches `photos` + `videos` + `other`. A day a filter removed
+entirely is absent rather than empty.
+
+`byDay` is only about the files fujimm copies. What else the card holds is in
+`unknownExtensions` and `unreadable`: before it calls a card safe to format, a
+script has to find both empty.
 
 ### Progress
 
@@ -290,16 +316,19 @@ the run. A day a filter removed entirely is absent rather than empty.
 stdout ahead of the summary:
 
 ```json
-{"event":"progress","index":60,"total":144,"file":"2026-08-05/Photos/DSCF6892.RAF","bytesDone":3420000000,"bytesTotal":12600000000,"rate":123700000,"eta":124}
+{"event":"progress","index":161,"total":245,"skipped":101,"file":"2026-08-05/Photos/DSCF6892.RAF","bytesDone":13070000000,"bytesTotal":22250000000,"bytesSkipped":9650000000,"rate":123700000,"eta":74}
 ```
 
 `index` is the file being copied of `total`, and `file` is where it is headed
 relative to `--dest` — the path it takes absent a name clash, since the `-1`
 suffix is chosen while the file is being written and the line goes out before
 that; the summary's `renamed` count is what reports those. `bytesDone` never
-exceeds `bytesTotal`. `rate` is bytes per second and `eta` seconds remaining,
-both omitted while there is nothing yet to divide by, and both omitted
-altogether in a dry run, where nothing is being copied and a rate computed
+exceeds `bytesTotal`. Both `index` and `bytesDone` count the files passed over
+because the destination has them already: `skipped` is how many so far and
+`bytesSkipped` their bytes, so `bytesDone - bytesSkipped` is what has been
+copied. `rate` is the bytes copied per second and `eta` the seconds remaining,
+if every file not reached yet has to be copied. Both are omitted while nothing
+has been copied, and omitted altogether in a dry run, where a rate computed
 from the bytes scanned would be wrong by orders of magnitude. A line goes out
 as each file starts and at most about every 100 ms while a large one copies;
 the summary is still the last line, interruption included. Without the flag

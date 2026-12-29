@@ -2,20 +2,23 @@ import SwiftUI
 
 /// Every measurement and font the panel uses, in one place.
 ///
-/// The defaults were measured on the macOS Tahoe Weather menu bar panel: a
-/// 300 pt inner card, 14 pt side margins, 30 pt list rows, a highlight inset
-/// 6 pt from the card edge. Change a value here and every component follows;
-/// inject a modified copy with `.glassMenuTheme(_:)` for one panel only.
+/// The defaults were measured on the macOS Weather menu bar panel: a 300 pt
+/// surface, 14 pt side margins, 30 pt list rows, a highlight inset 6 pt from
+/// the edge. Change a value here and every component follows; inject a
+/// modified copy with `.glassMenuTheme(_:)` for one panel only.
 public struct GlassMenuTheme: Sendable {
-    /// Width of the inner card.
+    /// Width of the panel's surfaces.
     public var panelWidth: CGFloat = 300
-    /// The card's corner radius where it has no window to be concentric with:
-    /// before macOS 26, and in previews and snapshots. In a real window on
-    /// macOS 26 and later the card takes the window's own corners instead.
-    public var cardCornerRadius: CGFloat = 16
-    /// Gap between the menu bar window edge and the inner card.
-    public var cardInset: CGFloat = 6
-    /// Left/right margin of all text inside the card.
+    /// The corners of a surface. What sits inside at `inset` takes this radius
+    /// less the inset, so the two curves share a centre.
+    public var surfaceCornerRadius: CGFloat = 18
+    /// The gap between two zones of a `ZoneBoard`.
+    public var zoneSpacing: CGFloat = 8
+    /// How far a zone's tiles sit from its edges.
+    public var tileInset: CGFloat = 6
+    /// The gap between two tiles of one zone.
+    public var tileSpacing: CGFloat = 2
+    /// Left/right margin of all text inside a surface.
     public var horizontalPadding: CGFloat = 14
     public var rowHeight: CGFloat = 30
     public var rowCornerRadius: CGFloat = 8
@@ -27,14 +30,8 @@ public struct GlassMenuTheme: Sendable {
     public var trailingValueWidth: CGFloat = 52
     public var dividerOpacity: Double = 0.14
     public var highlightOpacity: Double = 0.14
-    public var strokeOpacity: Double = 0.18
-    /// Liquid Glass for the card and primary buttons on macOS 26+. Off gives
-    /// the pre-26 material look everywhere (and lets AppKit's
-    /// `cacheDisplay` capture the panel, which glass layers defeat).
-    public var usesLiquidGlass = true
-    /// Tint laid over the card's glass. `Color.black.opacity(0.3)` gives a
-    /// darker, more blurred-looking glass that keeps white text readable on
-    /// any wallpaper. nil is the system's plain glass.
+    /// Tint laid over the glass. nil, the system's plain glass, follows the
+    /// appearance and the user's own glass setting; a tint does not.
     public var glassTint: Color?
 
     /// Section header tint ("Other Places" in Weather).
@@ -43,6 +40,7 @@ public struct GlassMenuTheme: Sendable {
     public var captionAccent: Color = Color(red: 0.62, green: 0.82, blue: 1.0)
 
     public var fonts = Fonts()
+    public var motion = PanelMotion()
 
     public struct Fonts: Sendable {
         public var title: Font = .system(size: 13, weight: .semibold)
@@ -63,6 +61,12 @@ public struct GlassMenuTheme: Sendable {
     public init() {}
 
     public static let standard = GlassMenuTheme()
+
+    var zoneMetrics: ZoneGeometry.Metrics {
+        ZoneGeometry.Metrics(
+            width: panelWidth, zoneSpacing: zoneSpacing, tileInset: tileInset, tileSpacing: tileSpacing
+        )
+    }
 }
 
 private struct GlassMenuThemeKey: EnvironmentKey {

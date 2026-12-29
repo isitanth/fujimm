@@ -45,9 +45,19 @@ final class DayStripTests: XCTestCase {
     /// `other` counts towards the day's total, so a day of unrecognised files
     /// copied alongside its photographs does not read as missing.
     func testOtherFilesCountTowardsTheDayTotal() {
-        let bucket = DayBucket(entry: entry(photos: 2, videos: 0, other: 3, planned: 2, skipped: 0))
+        let bucket = DayBucket(entry: entry(photos: 2, videos: 0, other: 3, planned: 2, skipped: 3))
 
         XCTAssertEqual(bucket.state, .partial(left: 2))
+    }
+
+    /// Another camera's photographs under the same names, or this one's after
+    /// its numbering started again. fujimm would copy them beside the ones that
+    /// are there, and has them in neither figure of the day (ByDayTests).
+    func testFilesThatOnlyClashByNameAreLeftToBackUp() {
+        XCTAssertEqual(DayBucket(entry: entry(photos: 300, planned: 0, skipped: 0)).state, .missing)
+        XCTAssertEqual(DayBucket(entry: entry(photos: 30, planned: 0, skipped: 10)).state, .partial(left: 20))
+        XCTAssertEqual(DayBucket(entry: entry(photos: 30, planned: 5, skipped: 10)).state, .partial(left: 20))
+        XCTAssertEqual(DayBucket(entry: entry(photos: 30, planned: 5, skipped: 0)).state, .missing)
     }
 
     /// A 1.1.1 binary lists day names with no per-day counts. The strip shows

@@ -61,8 +61,8 @@ final class ByDayTests: XCTestCase {
 
     /// The mode that makes `planned` worth trusting: Ctrl-C part-way through.
     /// A day the run never reached still holds every one of its files, and
-    /// reporting 0 for it would tell the panel — which reads `planned == 0` as
-    /// "backed up" — that a card is safe while most of it is only on the card.
+    /// reporting 0 for it would tell a caller that a card is safe while most of
+    /// it is only on the card.
     func testAnInterruptedRunStillReportsWhatIsOnTheCard() throws {
         let sandbox = try Sandbox()
         let card = try sandbox.card("card")
@@ -124,8 +124,8 @@ final class ByDayTests: XCTestCase {
         }
     }
 
-    /// The panel reads `planned == 0` as "this day is safe". A second run over
-    /// an imported card is exactly that case.
+    /// The panel reads a day whose files are all `skipped` as safe. A second
+    /// run over an imported card is exactly that case.
     func testASecondRunReportsEveryDayAsSkippedAndNothingPlanned() throws {
         let card = try FixtureCard()
         XCTAssertEqual(try Harness.run(card.arguments(["--json"])).exitCode, 0)
@@ -141,6 +141,31 @@ final class ByDayTests: XCTestCase {
             XCTAssertEqual(entry["planned"] as? Int, 0)
             XCTAssertEqual(entry["skipped"] as? Int, files)
         }
+    }
+
+    /// Another card, with other photographs under the same names. A dry run
+    /// says so in the top-level `renamed` and in neither figure of the day, so
+    /// `planned == 0` alone does not make a day safe.
+    func testFilesThatOnlyClashByNameAreNotReportedAsThere() throws {
+        let sandbox = try Sandbox()
+        let saved = try sandbox.card("saved"), other = try sandbox.card("other")
+        let dest = try sandbox.directory("dest")
+        for n in 1...3 {
+            for (variant, card) in [saved, other].enumerated() {
+                try writeFixture(card.images.appendingPathComponent("DSCF000\(n).JPG"),
+                                 bytes: 4_000, day: FixtureCard.dayA, variant: UInt64(variant + 1))
+            }
+        }
+        XCTAssertEqual(try Harness.run(sandbox.arguments(source: saved.root, dest: dest, ["--json"])).int("copied"), 3)
+
+        let run = try Harness.run(sandbox.arguments(source: other.root, dest: dest, ["--dry-run", "--json"]))
+        XCTAssertEqual(run.int("renamed"), 3)
+        XCTAssertEqual(run.int("renamedBytes"), 12_000, "to copy, and in no other figure")
+        XCTAssertEqual(run.int("plannedBytes"), 0)
+        let day = try XCTUnwrap(byDay(run).first)
+        XCTAssertEqual(day["photos"] as? Int, 3)
+        XCTAssertEqual(day["planned"] as? Int, 0)
+        XCTAssertEqual(day["skipped"] as? Int, 0)
     }
 
     /// A day the run filtered away entirely must not appear: the strip would

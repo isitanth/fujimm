@@ -54,14 +54,13 @@ jobs:
             exit 1
           fi
 
-  # App/ is a second package with its own toolchain floor, and until now it was
-  # built nowhere but on the author's Mac. macos-15 would not be enough: it
-  # ships Xcode 16.4 (Swift 6.1), so the real Liquid Glass branches behind
-  # `#if compiler(>=6.2)` and `#available(macOS 26)` would compile out and the
-  # job would prove nothing about them. macos-26 compiles them.
+  # App/ is a second package with its own toolchain floor: it targets macOS 27
+  # and nothing older, so it needs that SDK to compile (Xcode 27) and that
+  # system to run its tests. The CLI above keeps to macOS 15 on purpose: it
+  # supports macOS 13, and a newer image would hide what it must not use.
   app:
     name: app build and test
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 20
 
     steps:
@@ -78,10 +77,14 @@ jobs:
         run: swift build -c release
 
       # FujimmBarTests covers the decoding of the CLI's JSON and the values the
-      # panel derives from it: no window, no card, no subprocess.
+      # panel derives from it: no window, no card. RealFujimmTests holds them
+      # against the fujimm of the same commit, on folders it makes up.
+      - name: Build fujimm
+        run: swift build
+
       - name: Test
         working-directory: App
-        run: swift test
+        run: FUJIMM_PATH="$GITHUB_WORKSPACE/.build/debug/fujimm" swift test
 
       # Rendering the panels (--snapshot, --window-snapshot) stays a local
       # step: the PNGs exist to be looked at, and CLAUDE.md asks for that after

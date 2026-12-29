@@ -14,15 +14,44 @@ import Observation
 final class BarStore {
     private(set) var cards: [CardItem] = []
     private(set) var otherDevices: [RemovableDevice] = []
-    var selectedID: String?
+    /// Why the volumes could not be listed, while they cannot.
     private(set) var lastError: String?
-    private(set) var lastImport: RunSummary?
+    /// What was asked of a volume and has not shown yet, by `PanelDevice.id`:
+    /// its tile says so, and moves only once macOS lists the change.
+    private(set) var pending: [String: DiskOperation] = [:]
+    /// Why the last thing asked of a volume did not work, by
+    /// `PanelDevice.id`. Kept until something else is asked of it, or until it
+    /// changes zone or leaves.
+    private(set) var problems: [String: String] = [:]
+    /// How the last import on each card ended, as the menu bar glyph keeps
+    /// it (GlyphOutcomes).
+    private(set) var glyphOutcomes = GlyphOutcomes()
+    /// Which volumes fujimm listed as cards when they were last mounted:
+    /// what the panel and the glyph call a card waiting to be mounted.
+    private(set) var knownVolumes = KnownVolumes()
+    /// The first successful refresh is done: until then the cards are not
+    /// known, and the glyph does not take the first list for an insertion.
+    private(set) var hasRefreshed = false
 
-    var destination: URL
+    /// The backup folder. When it changes, what was said of the cards is about
+    /// the former one, also of a card that is not mounted and cannot be compared
+    /// with the new one.
+    var destination: URL {
+        didSet {
+            guard destination != oldValue else { return }
+            for i in cards.indices where !cards[i].state.isImporting { cards[i] = cards[i].unchecked }
+            knownVolumes.forgetComparisons()
+        }
+    }
     var verify: Bool
     var ejectAfterImport: Bool
-    /// The volume the backup folder lives on, and its free space.
+    /// The volume the backup folder lives on, and its free space; nil when
+    /// that volume is not mounted.
     private(set) var destinationInfo: DestinationInfo?
+
+    /// The running import, as it was started: Settings can change the backup
+    /// folder meanwhile, and a listing can miss the card.
+    private var importRoute: ImportRoute?
 
     let isLive: Bool
     let engineDescription: String
@@ -39,16 +68,38 @@ final class BarStore {
     @ObservationIgnored private var insertions = InsertionTracker()
     /// Set by Stop, so the end of that run is not reported as a failure.
     @ObservationIgnored private var stopRequested = false
-    /// Opens the panel; set by the app. For a notification's "Back up" that
-    /// cannot start: the panel shows why.
+    /// Opens the panel; set by the app. For what was asked outside it and
+    /// cannot be done, a notification's "Back up" or an answer to the question
+    /// before Eject: the panel shows what is going on.
     @ObservationIgnored var showPanel: () -> Void = {}
+    /// Whether the panel is open right now; set by the app. An import that
+    /// ends while it is open has been seen as it ended (GlyphOutcomes).
+    @ObservationIgnored var isPanelOpen: () -> Bool = { false }
+    /// Reads the volume the backup folder is on, nil while it is not mounted.
+    /// The tests set their own: they have no disk to take away.
+    @ObservationIgnored var readDestination: (URL) -> DestinationInfo? = { DestinationInfo(for: $0) }
+    /// Whether a card fujimm has just read is still there. Demo data and the
+    /// tests have no disk to look at: theirs stay.
+    @ObservationIgnored var isStillMounted: (CardInfo) -> Bool
     /// A notification's "Back up" that arrived before the first refresh had
     /// listed any card: the click that launched the app.
     @ObservationIgnored private var pendingBackUp: String?
-    @ObservationIgnored private var hasRefreshed = false
+    /// How many operations each volume was asked for, by `PanelDevice.id`:
+    /// what tells one from the next of the same kind. Kept when the volume
+    /// goes, since the answer can come later still.
+    @ObservationIgnored private var requests: [String: Int] = [:]
+    /// What to do with a card once it is mounted, by `PanelDevice.id`.
+    @ObservationIgnored private var afterMount: [String: @MainActor (CardItem) -> Void] = [:]
+    /// Held while an import runs, so App Nap does not throttle the run or
+    /// the glyph's clock (research/motion.md, MR16).
+    @ObservationIgnored private var importActivity: NSObjectProtocol?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
-    @ObservationIgnored private var isRefreshing = false
+    @ObservationIgnored private var refreshing: Task<Void, Never>?
     @ObservationIgnored private var refreshQueued = false
+    /// The cards whose dry run ended after something else had moved, by
+    /// `CardItem.id`: it reads whatever is at the path by then, which can be
+    /// the next card.
+    @ObservationIgnored private var inDoubt: Set<CardItem.ID> = []
 
     init(
         engine: any FujimmEngine,
@@ -62,6 +113,7 @@ final class BarStore {
         self.isLive = isLive
         self.engineDescription = engineDescription
         self.isPreview = isPreview
+        isStillMounted = isLive ? { $0.isMounted } : { _ in true }
 
         let defaults = UserDefaults.standard
         let fallback = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -75,7 +127,7 @@ final class BarStore {
     /// Live (the fujimm binary and diskutil) with `--live` or
     /// FUJIMM_BAR_LIVE=1, demo data otherwise.
     static func makeDefault() -> BarStore {
-        // A bundled app is always live. Nobody double-clicking FujimmBar.app
+        // A bundled app is always live. Nobody double-clicking Fujimm.app
         // passes --live, and the bundle ships its own fujimm in Contents/MacOS
         // for exactly this purpose — without the check, the installed app would
         // open on demo data and show cards that are not in the reader.
@@ -83,9 +135,10 @@ final class BarStore {
         // `swift run FujimmBar` keeps demo data unless asked, which is what the
         // mockup workflow and the snapshot renderer rely on.
         let isAppBundle = Bundle.main.bundleURL.pathExtension == "app"
-        let wantsLive = isAppBundle
+        // Never with --tune, which unmounts volumes by itself.
+        let wantsLive = !MotionTuning.isRequested && (isAppBundle
             || CommandLine.arguments.contains("--live")
-            || ProcessInfo.processInfo.environment["FUJIMM_BAR_LIVE"] == "1"
+            || ProcessInfo.processInfo.environment["FUJIMM_BAR_LIVE"] == "1")
         if wantsLive, let binary = CLIEngine.locate() {
             return BarStore(
                 engine: CLIEngine(executable: binary),
@@ -109,19 +162,69 @@ final class BarStore {
 
     // MARK: Derived
 
-    var selectedCard: CardItem? {
-        cards.first { $0.id == selectedID } ?? cards.first
+    /// Every removable volume, as the panel shows it: camera cards first in
+    /// each zone, then the others, in the order the system lists them.
+    var panelDevices: [PanelDevice] {
+        let others = otherDevices.map {
+            PanelDevice(volume: $0, role: role(of: $0), lastCard: knownVolumes.lastCard(on: $0))
+        }
+        var devices = cards.map(PanelDevice.init(card:)) + others.filter(\.isCard) + others.filter { !$0.isCard }
+        for i in devices.indices {
+            devices[i].pending = pending[devices[i].id]
+            devices[i].problem = problems[devices[i].id]
+        }
+        return devices
     }
 
-    var isImporting: Bool {
-        importTask != nil || cards.contains { $0.state.isImporting }
+    var isImporting: Bool { importRoute != nil }
+
+    /// Whether "Back up" can be pressed for that card now.
+    func canBackUp(_ card: CardItem) -> Bool {
+        card.state.canImport && canStartImport(card)
     }
 
-    var menuBarSymbol: String {
-        if cards.contains(where: { $0.state.isImporting }) { return "arrow.down.circle" }
-        if cards.isEmpty { return "sdcard" }
-        if cards.contains(where: { $0.state.canImport && $0.state != .unknown }) { return "sdcard.fill" }
-        return "checkmark.circle"
+    /// Whether an import of that card may start now. What its last check said
+    /// is not asked: "Back Up First" is also for a card still being checked.
+    func canStartImport(_ card: CardItem) -> Bool {
+        route(for: card) != nil
+    }
+
+    /// What that import would use; nil while it may not start.
+    private func route(for card: CardItem) -> ImportRoute? {
+        guard !isImporting, destinationInfo != nil else { return nil }
+        let route = ImportRoute(from: card, to: destination, among: panelDevices)
+        return pending.contains { id, operation in isCut(route, by: operation, on: id) } ? nil : route
+    }
+
+    /// Whether that has to wait for the running import, which reads or writes
+    /// a volume it would take away.
+    func isBusy(_ device: PanelDevice, for operation: DiskOperation) -> Bool {
+        guard let importRoute else { return false }
+        return isCut(importRoute, by: operation, on: device.id)
+    }
+
+    /// The rule between an import and the volumes at its two ends, the same
+    /// whichever comes first: it does not start while one is on its way out,
+    /// and none leaves while it runs.
+    ///
+    /// By id, on the volumes as they are now: the question before Eject still
+    /// holds the tile it was asked about, however long the answer takes.
+    private func isCut(_ route: ImportRoute, by operation: DiskOperation, on id: PanelDevice.ID) -> Bool {
+        let devices = panelDevices
+        guard let device = devices.first(where: { $0.id == id }) else { return false }
+        return devices.contains { route.needs($0) && operation.takesAway($0, askedOf: device) }
+    }
+
+    /// What the menu bar glyph stands for: the most urgent card, a card
+    /// waiting to be mounted counting as one, with the kept import outcomes.
+    var glyphSummary: GlyphSummary {
+        GlyphSummary(cards: cards, devices: otherDevices, outcomes: glyphOutcomes, volumes: knownVolumes)
+    }
+
+    /// What a volume is: the panel calls a card exactly the ones the glyph
+    /// counts as cards.
+    func role(of device: RemovableDevice) -> VolumeRole {
+        knownVolumes.role(of: device)
     }
 
     // MARK: Lifecycle
@@ -151,15 +254,25 @@ final class BarStore {
                 guard let self else { return }
                 Task { await self.refresh(.diskWatcher) }
             }
-            watcher.onVolumeGone = { [weak self] uuid in self?.insertions.forget(uuid) }
+            watcher.onVolumeGone = { [weak self] uuid in self?.volumeGone(uuid) }
             diskWatcher = watcher
             if watcher.start() { return }
         }
         Task { await refresh(.launch) }
     }
 
+    /// DiskArbitration reports a volume gone, at once and before the
+    /// refresh that drops it from the list.
+    func volumeGone(_ uuid: String) {
+        insertions.forget(uuid)
+        glyphOutcomes.cardLeft(uuid)
+    }
+
     func panelDidAppear() {
         guard !isPreview else { return }
+        // The user has seen an incomplete or failed import: the glyph gives
+        // it up at the card's next dry run, the one this refresh runs.
+        glyphOutcomes.panelOpened()
         Task { await refresh(.panel) }
     }
 
@@ -177,18 +290,28 @@ final class BarStore {
         case launch = "launch"
     }
 
+    /// Returns once a refresh that started after this call is over. One that
+    /// was already running may have listed the volumes too early to show what
+    /// the caller has just done, so it is run again, once for everyone who
+    /// asked in the meantime.
     func refresh(_ trigger: Trigger) async {
-        Log.refresh.notice("refresh: \(trigger.rawValue, privacy: .public)\(self.isRefreshing ? " (queued)" : "", privacy: .public)")
-        if isRefreshing {
+        Log.refresh.notice("refresh: \(trigger.rawValue, privacy: .public)\(self.refreshing != nil ? " (queued)" : "", privacy: .public)")
+        if let refreshing {
             refreshQueued = true
+            await refreshing.value
             return
         }
-        isRefreshing = true
-        repeat {
-            refreshQueued = false
-            await refreshOnce()
-        } while refreshQueued
-        isRefreshing = false
+        // Its own task, so that a caller being cancelled does not cut it short.
+        let task = Task {
+            repeat {
+                refreshQueued = false
+                await refreshOnce()
+            } while refreshQueued
+            // Here and not after the wait below: nothing can ask in between.
+            refreshing = nil
+        }
+        refreshing = task
+        await task.value
     }
 
     private func refreshOnce() async {
@@ -198,36 +321,76 @@ final class BarStore {
             async let devicesResult = disks.removableVolumes()
             async let cardsResult = engine.listCards()
             var devices = try await devicesResult
-            let infos = try await cardsResult
-            // The volume UUID is DiskArbitration's, not the CLI's: it is what
-            // tells a re-inserted card from one that never left.
+            var infos = try await cardsResult
+            // Which disk it is comes from DiskArbitration, not from the CLI: it
+            // is what tells a re-inserted card from one that never left.
             if let watcher = diskWatcher {
                 for i in devices.indices {
                     devices[i].volumeUUID = watcher.volumeUUID(forBSDName: devices[i].identifier)
+                    devices[i].arrival = watcher.arrival(ofBSDName: devices[i].identifier)
                 }
             }
 
+            // The two answers are not from the same instant: a volume on its
+            // way in or out can be mounted for one and not for the other, and
+            // would be in both zones at once. diskutil is believed, and the
+            // change itself brings another refresh.
+            infos.removeAll { info in
+                guard !devices.contains(where: { $0.mountPoint == info.path }) else { return false }
+                let before = cards.first { $0.id == info.id }?.device?.identifier
+                return devices.contains { device in
+                    guard !device.isMounted else { return false }
+                    return device.identifier == before
+                        || (pending[device.identifier] == .mount && device.name == info.name)
+                }
+            }
+
+            let stayed = panelDevices.filter { before in
+                guard let volume = before.volume else { return true }
+                return devices.contains { $0.isStill(volume) }
+            }
+            let zones = Dictionary(stayed.map { ($0.id, $0.zone) }, uniquingKeysWith: { first, _ in first })
+            knownVolumes.remember(cards, inDoubt: inDoubt)
+            inDoubt = []
             let previous = Dictionary(uniqueKeysWithValues: cards.map { ($0.id, $0) })
             cards = infos.map { info in
-                var item = previous[info.id] ?? CardItem(info: info, device: nil, state: .checking, days: [])
+                let device = devices.first { $0.mountPoint == info.path }
+                var item = previous[info.id].flatMap { $0.isStill(on: device) ? $0 : nil }
+                    ?? CardItem(info: info, device: nil, state: .checking, days: [])
+                if item.figures == nil, let last = device.flatMap(knownVolumes.lastCard(on:)) {
+                    // Mounted again: what was known of it shows while it is checked.
+                    item.figures = last.figures
+                    item.days = last.days
+                }
                 item.info = info
-                item.device = devices.first { $0.mountPoint == info.path }
+                item.device = device
                 return item
             }
             otherDevices = devices.filter { device in !infos.contains { $0.path == device.mountPoint } }
-            if selectedID == nil || !cards.contains(where: { $0.id == selectedID }) {
-                selectedID = cards.first?.id
-            }
+            knownVolumes.update(cards: cards, devices: devices)
+            glyphOutcomes.keep(only: Set(cards.map(\.glyphKey)), attached: diskWatcher?.attachedVolumeUUIDs)
+            settleOperations(from: zones)
             lastError = nil
-            destinationInfo = DestinationInfo(for: destination)
+            destinationInfo = readDestination(destination)
         } catch {
             lastError = error.localizedDescription
             return
         }
 
-        defer { didRefresh() }
         let destination = self.destination
-        let targets = cards.filter { !$0.state.isImporting }.map(\.info)
+        guard destinationInfo != nil else {
+            // Compared with a folder that is not there, every card would read
+            // as not backed up. What was known of them stands; a card nothing
+            // is known of says why it cannot be checked.
+            for i in cards.indices where cards[i].state == .checking {
+                cards[i].state = cards[i].figures.map(BackupState.init(figures:))
+                    ?? .failed(DestinationInfo.missing(destination))
+                glyphOutcomes.cardSettled(cards[i].glyphKey)
+            }
+            didRefresh()
+            return
+        }
+        let targets = cards.filter { !$0.state.isImporting }
         // One after another, not in a task group. There are one or two cards
         // and each report is a subprocess that answers in tens of milliseconds,
         // so running them at once wins nothing measurable — and the group cost
@@ -236,14 +399,24 @@ final class BarStore {
         // panel sat on "Checking…" with an empty day strip. Debug builds were
         // fine, which is the worst way for a defect to behave, and adding a
         // print to find it made it go away.
-        for info in targets {
+        for card in targets {
+            let result: Result<RunSummary, Error>
             do {
-                let report = try await engine.report(for: info, destination: destination, deep: false)
-                apply(.success(report), to: info.id)
+                result = .success(try await engine.report(for: card.info, destination: destination, deep: false))
             } catch {
-                apply(.failure(error), to: info.id)
+                result = .failure(error)
             }
+            // Compared with a folder that has gone away meanwhile, every file
+            // reads as missing, and with one that is no longer the backup
+            // folder the answer is about something else. What is known stands;
+            // either change brings another refresh.
+            guard destination == self.destination, readDestination(destination) != nil else { return }
+            apply(result, to: card.id)
+            // Good enough to show until the listing that is about to come. A
+            // card on its way out has been read whole if it is still there.
+            if refreshQueued || !isStillMounted(card.info) { inDoubt.insert(card.id) }
         }
+        didRefresh()
     }
 
     private func apply(_ result: Result<RunSummary, Error>, to id: String) {
@@ -251,26 +424,50 @@ final class BarStore {
         switch result {
         case .success(let report):
             cards[i].state = BackupState(report: report)
+            cards[i].figures = CardFigures(report: report)
             cards[i].days = Self.days(from: report)
         case .failure(let error):
             cards[i].state = .failed(error.localizedDescription)
         }
+        cards[i].lastImport = nil
+        glyphOutcomes.cardSettled(cards[i].glyphKey)
     }
 
-    /// After a successful refresh, with every card's dry run applied: a
-    /// card DiskArbitration has not reported before is an insertion
-    /// (InsertionTracker says exactly when). Live mode only, since the
-    /// volume UUIDs come from the watcher.
     /// After a successful refresh, every card's dry run applied.
     private func didRefresh() {
-        hasRefreshed = true
+        // Set once: an @Observable property reports every assignment.
+        if !hasRefreshed { hasRefreshed = true }
         announceInsertions()
         if let uuid = pendingBackUp {
             pendingBackUp = nil
             backUp(volumeUUID: uuid)
         }
+        for card in cards {
+            afterMount.removeValue(forKey: card.diskTarget)?(card)
+        }
     }
 
+    /// Drops what has been answered: an operation once the listing shows its
+    /// result, and the word on one that failed once its volume has moved on.
+    /// Nothing outlives its volume: the next one may take its identifier.
+    /// - Parameter zones: where each volume that is still there was before
+    ///   this listing.
+    private func settleOperations(from zones: [String: PanelZone]) {
+        let now = Dictionary(panelDevices.map { ($0.id, $0.zone) }, uniquingKeysWith: { first, _ in first })
+        pending = pending.filter { id, operation in
+            switch operation {
+            case .mount: now[id] == .unmounted
+            case .unmount: now[id] == .mounted
+            case .eject: now[id] != nil
+            }
+        }
+        problems = problems.filter { id, _ in now[id] != nil && now[id] == zones[id] }
+        afterMount = afterMount.filter { id, _ in now[id] != nil && zones[id] != nil }
+    }
+
+    /// A card DiskArbitration has not reported before is an insertion
+    /// (InsertionTracker says exactly when). Live mode only, since the volume
+    /// UUIDs come from the watcher.
     private func announceInsertions() {
         guard let watcher = diskWatcher else { return }
         for card in insertions.update(cards: cards, attached: watcher.attachedVolumeUUIDs) {
@@ -292,51 +489,79 @@ final class BarStore {
 
     // MARK: Card actions
 
-    func select(_ id: String) {
-        selectedID = id
-    }
-
     /// Import the whole card, or one shooting day of it (`--since D --until D`).
     /// A single day never asks for --eject: the CLI would refuse anyway,
     /// since the other days are still on the card.
     func startImport(_ id: String, day: String? = nil) {
-        guard importTask == nil, let card = cards.first(where: { $0.id == id }) else { return }
-        let stream = engine.importCard(
+        guard let card = cards.first(where: { $0.id == id }), let route = route(for: card) else {
+            return showPanel()
+        }
+        importRoute = route
+        let run = engine.importCard(
             card.info,
-            destination: destination,
+            destination: route.destination,
             options: ImportOptions(verify: verify, ejectWhenDone: ejectAfterImport && day == nil, day: day)
         )
+        glyphOutcomes.importStarted(card: card.glyphKey)
         setState(.importing(.starting), for: id)
+        problems[card.diskTarget] = nil
         stopRequested = false
         let name = card.info.name
+        let startKey = card.glyphKey
+        importActivity = ProcessInfo.processInfo.beginActivity(
+            options: .userInitiated, reason: "Importing a card with fujimm"
+        )
         importTask = Task {
             var summary: RunSummary?
             var failure: Error?
             do {
-                for try await event in stream {
+                for try await event in run.events {
                     switch event {
                     case .progress(let progress):
-                        setState(.importing(progress), for: id)
+                        setState(.importing(card.figures.map(progress.limited(to:)) ?? progress), for: id)
                     case .finished(let last):
-                        lastImport = last
                         summary = last
                     }
                 }
             } catch {
-                lastError = error.localizedDescription
                 failure = error
             }
-            importTask = nil
-            setState(.checking, for: id)
             let outcome = ImportOutcome(summary: summary, error: failure, stopRequested: stopRequested)
+            // Before the card goes to checking, in the same turn: the glyph
+            // follows the exit code and never shows the dry run that follows.
+            glyphOutcomes.importEnded(
+                outcome, card: cards.first { $0.id == id }?.glyphKey ?? startKey, seen: isPanelOpen()
+            )
+            compareAgain(id, afterImportTo: route.destination)
+            problems[card.diskTarget] = outcome.problem
             if let notice = Notice(.importEnded(card: name, day: day, outcome: outcome)) {
                 notifier.post(notice)
             }
-            // Not in this task: Stop cancelled it, and in a cancelled task
-            // the refresh's dry runs would fail (MockWorld's sleep throws at
-            // once; ProcessRunner only works by the order of its checks).
-            Task { await self.refresh(.importEnded) }
+            // Stop ends the loop above at once, and fujimm a moment later.
+            // Until then it uses both volumes, and another run would meet it.
+            // The card is compared meanwhile, as it says.
+            if stopRequested { Task { await refresh(.importEnded) } }
+            await run.process.value
+            importTask = nil
+            importRoute = nil
+            if let activity = importActivity {
+                ProcessInfo.processInfo.endActivity(activity)
+                importActivity = nil
+            }
+            await refresh(.importEnded)
         }
+    }
+
+    /// Until the dry run that follows has answered, the card is as far as the
+    /// import got.
+    private func compareAgain(_ id: String, afterImportTo folder: URL) {
+        guard let i = cards.firstIndex(where: { $0.id == id }) else { return }
+        guard folder == destination else {
+            cards[i] = cards[i].unchecked
+            return
+        }
+        if case .importing(let progress) = cards[i].state { cards[i].lastImport = progress }
+        cards[i].state = .checking
     }
 
     func cancelImport() {
@@ -350,7 +575,8 @@ final class BarStore {
     /// found by volume UUID, since it may have been renamed or remounted
     /// since the notification went out.
     /// When it cannot start, the panel opens instead, so the click is not
-    /// silently lost: it shows the card backed up, gone, or already importing.
+    /// silently lost: it shows the card backed up, gone, already importing, or
+    /// a volume on its way out.
     func backUp(volumeUUID: String) {
         guard let card = cards.first(where: { $0.device?.volumeUUID == volumeUUID }) else {
             if !hasRefreshed {
@@ -364,7 +590,7 @@ final class BarStore {
             showPanel()
             return
         }
-        guard card.state.canImport, !isImporting else {
+        guard canBackUp(card) else {
             Log.notifications.notice("back up: \(card.info.name, privacy: .public) is \(card.state.title, privacy: .public), not started")
             showPanel()
             return
@@ -374,7 +600,7 @@ final class BarStore {
 
     /// Dry run with --verify: hashes both sides, so it reads the whole card.
     func deepCheck(_ id: String) {
-        guard let card = cards.first(where: { $0.id == id }), !card.state.isImporting else { return }
+        guard destinationInfo != nil, let card = cards.first(where: { $0.id == id }), !card.state.isImporting else { return }
         setState(.checking, for: id)
         let engine = self.engine
         let destination = self.destination
@@ -388,26 +614,65 @@ final class BarStore {
         }
     }
 
-    func eject(_ card: CardItem) {
-        perform { try await $0.eject(card.diskTarget) }
+    // MARK: Volume actions
+
+    /// - Parameter then: runs once fujimm lists the card on that volume and
+    ///   has checked it.
+    func mount(_ device: PanelDevice, then: (@MainActor (CardItem) -> Void)? = nil) {
+        guard !isReplaced(device) else { return showPanel() }
+        afterMount[device.id] = then
+        perform(.mount, on: device)
     }
 
-    func unmount(_ card: CardItem) {
-        perform { try await $0.unmount(card.diskTarget) }
+    func unmount(_ device: PanelDevice) {
+        perform(.unmount, on: device)
     }
 
-    // MARK: Device actions
-
-    func mount(_ device: RemovableDevice) {
-        perform { try await $0.mount(device.identifier) }
+    func eject(_ device: PanelDevice) {
+        perform(.eject, on: device)
     }
 
-    func unmount(_ device: RemovableDevice) {
-        perform { try await $0.unmount(device.identifier) }
+    /// Whether another volume has its identifier by now: the question before
+    /// Eject and an open menu keep the tile they were asked about.
+    private func isReplaced(_ device: PanelDevice) -> Bool {
+        guard let before = device.volume, let now = panelDevices.first(where: { $0.id == device.id })?.volume
+        else { return false }
+        return !now.isStill(before)
     }
 
-    func eject(_ device: RemovableDevice) {
-        perform { try await $0.eject(device.identifier) }
+    private func perform(_ operation: DiskOperation, on device: PanelDevice) {
+        guard !isReplaced(device) else { return showPanel() }
+        guard pending[device.id] == nil else { return }
+        // Its button is off. The question before Eject and an open menu keep
+        // theirs when a copy starts behind them: the panel shows that copy.
+        guard !isBusy(device, for: operation) else { return showPanel() }
+        pending[device.id] = operation
+        problems[device.id] = nil
+        requests[device.id, default: 0] += 1
+        let request = requests[device.id]
+        let disks = self.disks
+        Task {
+            do {
+                // The id is what diskutil takes: a BSD identifier or a path.
+                switch operation {
+                case .mount: try await disks.mount(device.id)
+                case .unmount: try await disks.unmount(device.id)
+                case .eject: try await disks.eject(device.id)
+                }
+            } catch {
+                guard requests[device.id] == request else { return }
+                pending[device.id] = nil
+                afterMount[device.id] = nil
+                problems[device.id] = operation.problem(error.localizedDescription)
+            }
+            await refresh(.action)
+            // Normally gone since the listing that showed the result. Not when
+            // diskutil answered that all went well and the volume is where it
+            // was, because something mounted it again at once. By request: a
+            // refresh lasts as long as its dry runs, and the same thing may
+            // have been asked of the volume again meanwhile.
+            if requests[device.id] == request { pending[device.id] = nil }
+        }
     }
 
     // MARK: Finder
@@ -418,18 +683,23 @@ final class BarStore {
         NSWorkspace.shared.open(target)
     }
 
-    func reveal(_ card: CardItem) {
-        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: card.info.dcim)])
+    /// A card opens on its DCIM folder, any other volume on its first level.
+    func showInFinder(_ device: PanelDevice) {
+        if let card = device.card {
+            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: card.info.dcim)])
+        } else if let mountPoint = device.volume?.mountPoint {
+            NSWorkspace.shared.open(URL(fileURLWithPath: mountPoint))
+        }
+    }
+
+    /// Whether the backup folder is on that volume. One that is not mounted is
+    /// known by the name the folder's path has for it.
+    func isDestination(_ device: RemovableDevice) -> Bool {
+        if let mount = device.mountPoint { return destination.isOnVolume(mountedAt: mount) }
+        return DestinationInfo.externalVolumeName(of: destination) == device.name
     }
 
     /// The day's folder in the backup, when it exists (default --date-format).
-    /// Whether `device` holds the backup folder (its eject is disabled
-    /// during an import).
-    func isDestination(_ device: RemovableDevice) -> Bool {
-        if let mount = device.mountPoint, destination.path.hasPrefix(mount + "/") { return true }
-        return destinationInfo?.volumeName == device.name
-    }
-
     func revealBackup(day: String) {
         let folder = destination.appendingPathComponent(day)
         if FileManager.default.fileExists(atPath: folder.path) {
@@ -446,7 +716,7 @@ final class BarStore {
         defaults.set(destination.path, forKey: Keys.destination)
         defaults.set(verify, forKey: Keys.verify)
         defaults.set(ejectAfterImport, forKey: Keys.ejectAfterImport)
-        destinationInfo = DestinationInfo(for: destination)
+        destinationInfo = readDestination(destination)
         Task { await refresh(.settings) }
     }
 
@@ -462,86 +732,108 @@ final class BarStore {
         guard let i = cards.firstIndex(where: { $0.id == id }) else { return }
         cards[i].state = state
     }
-
-    private func perform(_ operation: @escaping @Sendable (any DiskControlling) async throws -> Void) {
-        let disks = self.disks
-        Task {
-            do {
-                try await operation(disks)
-            } catch {
-                lastError = error.localizedDescription
-            }
-            await refresh(.action)
-        }
-    }
 }
 
 // MARK: - Previews and snapshots
 
 enum PreviewScenario: String, CaseIterable {
-    case partial, importing, backedUp = "backed-up", twoCards = "two-cards", noCard = "no-card"
+    case partial, importing, backedUp = "backed-up", leftovers, twoCards = "two-cards"
+    case unmounting, inUse = "in-use", noCard = "no-card", nothingMounted = "nothing-mounted"
 
     var label: String {
         switch self {
         case .partial: "Partly backed up"
         case .importing: "Importing"
         case .backedUp: "Backed up"
+        case .leftovers: "Files left out"
         case .twoCards: "Two cards"
+        case .unmounting: "Unmounting"
+        case .inUse: "Unmount failed"
         case .noCard: "No card"
+        case .nothingMounted: "Nothing mounted"
         }
     }
 }
 
 extension BarStore {
-    /// A store frozen in one state, for #Preview and --snapshot.
+    /// A store frozen in one state, for #Preview and --snapshot: the demo's
+    /// card, backup disk and second card, as the scenario leaves them.
     static func preview(_ scenario: PreviewScenario) -> BarStore {
         let world = MockWorld()
         let store = BarStore(
             engine: world, disks: world, isLive: false,
             engineDescription: "Preview", isPreview: true
         )
-        // A fixed destination, so snapshots do not depend on this Mac's disk.
+        // Fixed, so that snapshots do not depend on this Mac's disk.
+        store.destination = URL(fileURLWithPath: "/Volumes/Samsung T7/Fujifilm")
         store.destinationInfo = DestinationInfo(volumeName: "Samsung T7", freeSpace: 612_400_000_000)
-        let destination = store.destination
-        var sample = MockWorld.sample
-        if scenario == .twoCards, let i = sample.firstIndex(where: { $0.device.name == "NO NAME" }) {
-            sample[i].device.mountPoint = "/Volumes/NO NAME"
-            sample[i].device.freeSpace = sample[i].card?.free
-        }
-        let mountedCards = sample.filter { $0.device.isMounted && $0.card != nil }
 
-        func item(_ volume: MockWorld.Volume) -> CardItem {
-            let report = MockWorld.summary(for: volume, destination: destination)
-            return CardItem(
-                info: volume.card!, device: volume.device,
-                state: BackupState(report: report), days: days(from: report)
-            )
-        }
-
+        var volumes = MockWorld.sample
+        let first = 0
+        let second = volumes.firstIndex { $0.device.name == "NO NAME" }!
         switch scenario {
-        case .partial, .twoCards:
-            store.cards = mountedCards.map(item)
+        case .backedUp, .leftovers:
+            for day in volumes[first].days { volumes[first].imported[day.day] = day.photos + day.videos }
+            if scenario == .leftovers { volumes[first].notCopied = ["CR3": 3] }
+        case .twoCards:
+            volumes[second].device.mountPoint = "/Volumes/NO NAME"
+            volumes[second].device.freeSpace = volumes[second].card?.free
+        case .noCard:
+            volumes.remove(at: first)
+        case .partial, .importing, .unmounting, .inUse, .nothingMounted:
+            break
+        }
+
+        store.show(volumes)
+        switch scenario {
         case .importing:
-            store.cards = mountedCards.map(item)
             store.cards[0].state = .importing(ImportProgress(
                 index: 60, total: 144, file: "2026-08-05/Photos/DSCF6892.RAF",
                 bytesDone: 3_420_000_000, bytesTotal: 12_600_000_000,
                 bytesPerSecond: 123_700_000, eta: 124
             ))
-        case .backedUp:
-            var volume = mountedCards[0]
-            for d in volume.days { volume.imported[d.day] = d.photos + d.videos }
-            store.cards = [item(volume)]
-        case .noCard:
-            store.cards = []
+            store.importRoute = store.route(for: store.cards[0])
+        case .unmounting:
+            store.pending[store.cards[0].diskTarget] = .unmount
+        case .inUse:
+            store.problems[store.cards[0].diskTarget] = DiskOperation.unmount.problem(
+                "Volume Untitled on disk4s1 failed to unmount: dissented by PID 437 (/System/Applications/Photos.app/Contents/MacOS/Photos)"
+            )
+        case .nothingMounted:
+            for i in volumes.indices {
+                volumes[i].device.mountPoint = nil
+                volumes[i].device.freeSpace = nil
+            }
+            store.show(volumes)
+        case .partial, .backedUp, .leftovers, .twoCards, .noCard:
+            break
         }
-        // Mounted camera cards are cards, not "other volumes", whether or not
-        // this scenario shows them.
-        store.otherDevices = sample.map(\.device).filter { device in
-            !mountedCards.contains { $0.device.identifier == device.identifier }
-        }
-        store.selectedID = store.cards.first?.id
         return store
+    }
+
+    /// What a refresh would leave in the store for these volumes.
+    private func show(_ volumes: [MockWorld.Volume]) {
+        knownVolumes.remember(cards)
+        cards = volumes.filter(\.device.isMounted).compactMap { volume in
+            guard let card = volume.card else { return nil }
+            let report = MockWorld.summary(for: volume, destination: destination)
+            return CardItem(
+                info: card, device: volume.device, state: BackupState(report: report),
+                days: Self.days(from: report), figures: CardFigures(report: report)
+            )
+        }
+        let listed = Set(cards.compactMap { $0.device?.identifier })
+        otherDevices = volumes.map(\.device).filter { !listed.contains($0.identifier) }
+        knownVolumes.update(cards: cards, devices: volumes.map(\.device))
+    }
+}
+
+extension CardInfo {
+    /// Whether a volume is mounted at its path right now. That something is
+    /// there would not do: a folder can stay behind in /Volumes.
+    var isMounted: Bool {
+        let values = try? URL(fileURLWithPath: path).resourceValues(forKeys: [.volumeURLKey])
+        return values?.volume?.path == path
     }
 }
 
@@ -555,8 +847,13 @@ struct DestinationInfo: Hashable, Sendable {
         self.freeSpace = freeSpace
     }
 
-    /// Reads the volume holding `url` (or its nearest existing parent).
+    /// Reads the volume holding `url` (or its nearest existing parent). Nil
+    /// for a folder on a volume that is not mounted: its nearest existing
+    /// parent is `/Volumes`, on the startup disk, which is not where the
+    /// backup goes.
     init?(for url: URL) {
+        if let name = Self.externalVolumeName(of: url),
+           !FileManager.default.fileExists(atPath: "/Volumes/\(name)") { return nil }
         var probe = url
         let fm = FileManager.default
         while !fm.fileExists(atPath: probe.path) && probe.pathComponents.count > 1 {
@@ -575,5 +872,17 @@ struct DestinationInfo: Hashable, Sendable {
             volumeName: values.volumeLocalizedName ?? "Destination",
             freeSpace: important > 0 ? important : plain
         )
+    }
+
+    /// "Samsung T7" for "/Volumes/Samsung T7/Fujifilm", nil for a folder on
+    /// the startup disk.
+    static func externalVolumeName(of url: URL) -> String? {
+        let parts = url.standardizedFileURL.pathComponents
+        return parts.count > 2 && parts[1] == "Volumes" ? parts[2] : nil
+    }
+
+    /// Why there is nowhere to back up to.
+    static func missing(_ url: URL) -> String {
+        externalVolumeName(of: url).map { "\($0) is not mounted" } ?? "The backup folder cannot be reached"
     }
 }

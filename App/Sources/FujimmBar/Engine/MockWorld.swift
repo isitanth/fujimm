@@ -13,6 +13,8 @@ actor MockWorld: FujimmEngine, DiskControlling {
         var days: [DayEntry]
         /// Files already at the destination, per day.
         var imported: [String: Int]
+        /// Files fujimm does not copy, per extension.
+        var notCopied: [String: Int] = [:]
     }
 
     private var volumes: [Volume]
@@ -35,44 +37,37 @@ actor MockWorld: FujimmEngine, DiskControlling {
         return Self.summary(for: volume, destination: destination)
     }
 
-    nonisolated func importCard(
-        _ card: CardInfo,
-        destination: URL,
-        options: ImportOptions
-    ) -> AsyncThrowingStream<ImportEvent, Error> {
-        AsyncThrowingStream { continuation in
-            let task = Task {
-                let plan = await self.remaining(for: card.path, day: options.day)
-                let steps = 48
-                var finishedCleanly = true
-                for step in 1...steps {
-                    try? await Task.sleep(for: .milliseconds(140))
-                    if Task.isCancelled { finishedCleanly = false; break }
-                    let fraction = Double(step) / Double(steps)
-                    let index = max(1, Int(Double(plan.files) * fraction))
-                    continuation.yield(.progress(ImportProgress(
-                        index: index,
-                        total: plan.files,
-                        file: "\(plan.day(at: fraction))/Photos/DSCF\(6800 + index).RAF",
-                        bytesDone: Int64(Double(plan.bytes) * fraction),
-                        bytesTotal: plan.bytes,
-                        bytesPerSecond: 123_700_000,
-                        eta: Double(steps - step) * 0.14
-                    )))
-                }
-                if finishedCleanly {
-                    await self.markImported(card.path, day: options.day)
-                }
-                continuation.yield(.finished(RunSummary(
-                    schemaVersion: 1,
-                    status: finishedCleanly ? "ok" : "interrupted",
-                    destination: destination.path,
-                    copied: finishedCleanly ? plan.files : 0,
-                    bytes: finishedCleanly ? plan.bytes : 0
+    nonisolated func importCard(_ card: CardInfo, destination: URL, options: ImportOptions) -> ImportRun {
+        ImportRun { report in
+            let plan = await self.remaining(for: card.path, day: options.day)
+            let steps = 48
+            var finishedCleanly = true
+            for step in 1...steps {
+                try? await Task.sleep(for: .milliseconds(140))
+                if Task.isCancelled { finishedCleanly = false; break }
+                let fraction = Double(step) / Double(steps)
+                let index = max(1, Int(Double(plan.files) * fraction))
+                report(.progress(ImportProgress(
+                    index: index,
+                    total: plan.files,
+                    file: "\(plan.day(at: fraction))/Photos/DSCF\(6800 + index).RAF",
+                    bytesDone: Int64(Double(plan.bytes) * fraction),
+                    bytesTotal: plan.bytes,
+                    bytesPerSecond: 123_700_000,
+                    eta: Double(steps - step) * 0.14
                 )))
-                continuation.finish()
             }
-            continuation.onTermination = { _ in task.cancel() }
+            if finishedCleanly {
+                await self.markImported(card.path, day: options.day)
+            }
+            report(.finished(RunSummary(
+                schemaVersion: 1,
+                status: finishedCleanly ? "ok" : "interrupted",
+                destination: destination.path,
+                copied: finishedCleanly ? plan.files : 0,
+                bytes: finishedCleanly ? plan.bytes : 0,
+                unknownExtensions: plan.notCopied
+            )))
         }
     }
 
@@ -114,6 +109,7 @@ actor MockWorld: FujimmEngine, DiskControlling {
         var files: Int
         var bytes: Int64
         var days: [String]
+        var notCopied: [String: Int]
         func day(at fraction: Double) -> String {
             guard !days.isEmpty else { return "—" }
             return days[min(days.count - 1, Int(fraction * Double(days.count)))]
@@ -122,9 +118,9 @@ actor MockWorld: FujimmEngine, DiskControlling {
 
     private func remaining(for path: String, day: String?) -> Plan {
         guard let v = volumes.first(where: { $0.card?.path == path }) else {
-            return Plan(files: 0, bytes: 0, days: [])
+            return Plan(files: 0, bytes: 0, days: [], notCopied: [:])
         }
-        var plan = Plan(files: 0, bytes: 0, days: [])
+        var plan = Plan(files: 0, bytes: 0, days: [], notCopied: v.notCopied)
         for d in v.days where day == nil || d.day == day {
             let n = d.photos + d.videos
             let left = n - (v.imported[d.day] ?? 0)
@@ -170,7 +166,7 @@ actor MockWorld: FujimmEngine, DiskControlling {
             byDay: byDay,
             scanned: scanned, copied: 0, renamed: 0, skipped: skipped,
             planned: planned, failed: 0, bytes: 0, plannedBytes: plannedBytes,
-            failures: [], unreadable: [], unknownExtensions: [:], seconds: 0.4
+            failures: [], unreadable: [], unknownExtensions: volume.notCopied, seconds: 0.4
         )
     }
 
@@ -217,7 +213,10 @@ actor MockWorld: FujimmEngine, DiskControlling {
                 DayEntry(day: "2026-11-22", photos: 57, videos: 6, bytes: 6_900_000_000),
                 DayEntry(day: "2026-11-23", photos: 12, videos: 0, bytes: 960_000_000),
             ],
-            imported: [:]
+            imported: [:],
+            // Once everything else is saved, the demo ends on the state that
+            // must not look finished.
+            notCopied: ["CR3": 3]
         ),
     ]
 }

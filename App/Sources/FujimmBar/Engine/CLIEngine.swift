@@ -62,42 +62,26 @@ struct CLIEngine: FujimmEngine {
         return try JSONDecoder().decode(RunSummary.self, from: line)
     }
 
-    func importCard(
-        _ card: CardInfo,
-        destination: URL,
-        options: ImportOptions
-    ) -> AsyncThrowingStream<ImportEvent, Error> {
+    func importCard(_ card: CardInfo, destination: URL, options: ImportOptions) -> ImportRun {
         let executable = self.executable
-        return AsyncThrowingStream { continuation in
-            let task = Task {
-                do {
-                    var args = ["--json", "--source", card.path, "--dest", destination.path]
-                    if options.verify { args.append("--verify") }
-                    if options.ejectWhenDone { args.append("--eject") }
-                    if let day = options.day { args += ["--since", day, "--until", day] }
-                    // Progress lines need the phase 1 flag. An older fujimm would
-                    // reject an unknown option, so ask before using it; without
-                    // it the app still gets the final summary.
-                    if await Self.supportsProgress(executable) {
-                        args += ["--progress", "ndjson"]
-                    }
-                    let result = try await ProcessRunner.run(executable, args) { line in
-                        if let event = Self.decode(line: line) {
-                            continuation.yield(event)
-                        }
-                    }
-                    // 0 ok, 3 partial, 130 interrupted: all print a summary.
-                    if [0, 3, 130].contains(result.status) {
-                        continuation.finish()
-                    } else {
-                        continuation.finish(throwing: EngineError.cli(
-                            status: result.status, message: result.stderrText))
-                    }
-                } catch {
-                    continuation.finish(throwing: error)
-                }
+        return ImportRun { report in
+            var args = ["--json", "--source", card.path, "--dest", destination.path]
+            if options.verify { args.append("--verify") }
+            if options.ejectWhenDone { args.append("--eject") }
+            if let day = options.day { args += ["--since", day, "--until", day] }
+            // Progress lines need the phase 1 flag. An older fujimm would
+            // reject an unknown option, so ask before using it; without
+            // it the app still gets the final summary.
+            if await Self.supportsProgress(executable) {
+                args += ["--progress", "ndjson"]
             }
-            continuation.onTermination = { _ in task.cancel() }
+            let result = try await ProcessRunner.run(executable, args) { line in
+                if let event = Self.decode(line: line) { report(event) }
+            }
+            // 0 ok, 3 partial, 130 interrupted: all print a summary.
+            guard [0, 3, 130].contains(result.status) else {
+                throw EngineError.cli(status: result.status, message: result.stderrText)
+            }
         }
     }
 
@@ -121,16 +105,21 @@ struct CLIEngine: FujimmEngine {
             struct Line: Decodable {
                 var index: Int
                 var total: Int
+                /// Passed over so far, because the backup has them; the other
+                /// counts include them. Before 1.3.0 a line did not say: it
+                /// is left out, or it would read as so much copied.
+                var skipped: Int
                 var file: String
                 var bytesDone: Int64
                 var bytesTotal: Int64
+                var bytesSkipped: Int64
                 var rate: Double?
                 var eta: Double?
             }
             guard let p = try? JSONDecoder().decode(Line.self, from: data) else { return nil }
             return .progress(ImportProgress(
-                index: p.index, total: p.total, file: p.file,
-                bytesDone: p.bytesDone, bytesTotal: p.bytesTotal,
+                index: p.index - p.skipped, total: p.total - p.skipped, file: p.file,
+                bytesDone: p.bytesDone - p.bytesSkipped, bytesTotal: p.bytesTotal - p.bytesSkipped,
                 bytesPerSecond: p.rate ?? 0, eta: p.eta
             ))
         case nil, "summary":

@@ -2,7 +2,7 @@ import AppKit
 import GlassMenuKit
 import SwiftUI
 
-// A section-for-section replica of the macOS Tahoe Weather menu bar panel,
+// A section-for-section replica of the macOS Weather menu bar panel,
 // built only from GlassMenuKit. It exists to keep the kit honest: if this
 // stops looking like the reference capture, a component drifted.
 //

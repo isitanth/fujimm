@@ -28,9 +28,7 @@ final class DiskWatcher {
     private let debouncer: Debouncer
     private var session: DASession?
     private var context: Unmanaged<DiskWatcher>?
-    /// What DiskArbitration last said about each disk, by BSD name. The
-    /// volume UUIDs come from here (`volumeUUID(forBSDName:)`).
-    private var disks: [String: DiskSnapshot] = [:]
+    private var disks = AttachedDisks()
     /// Called at once, not after the coalescing, with the volume UUID of a
     /// disk that went away: a card pulled out and put back within one burst
     /// is still two events.
@@ -94,12 +92,17 @@ final class DiskWatcher {
 
     /// The volume UUID DiskArbitration reported for a BSD name ("disk6s1").
     func volumeUUID(forBSDName name: String) -> String? {
-        disks[name]?.volumeUUID
+        disks.snapshots[name]?.volumeUUID
+    }
+
+    /// Which of the disks that have had that BSD name is attached now.
+    func arrival(ofBSDName name: String) -> Int? {
+        disks.arrival(of: name)
     }
 
     /// Every volume UUID attached right now, mounted or not.
     var attachedVolumeUUIDs: Set<String> {
-        Set(disks.values.compactMap(\.volumeUUID))
+        Set(disks.snapshots.values.compactMap(\.volumeUUID))
     }
 
     // MARK: Callbacks
@@ -111,12 +114,7 @@ final class DiskWatcher {
     private func handle(_ event: Event, _ snapshot: DiskSnapshot) {
         // A callback that was queued before stop().
         guard session != nil else { return }
-        if let name = snapshot.bsdName {
-            switch event {
-            case .appeared, .changed: disks[name] = snapshot
-            case .disappeared: disks[name] = nil
-            }
-        }
+        disks.update(event, snapshot)
         if event == .disappeared, let uuid = snapshot.volumeUUID {
             onVolumeGone(uuid)
         }
@@ -156,6 +154,25 @@ final class DiskWatcher {
         MainActor.assumeIsolated {
             Unmanaged<DiskWatcher>.fromOpaque(pointer).takeUnretainedValue().handle(event, snapshot)
         }
+    }
+}
+
+/// The disks attached now, by BSD name, as the callbacks report them.
+struct AttachedDisks {
+    /// What was last said about each. The volume UUIDs come from here.
+    private(set) var snapshots: [String: DiskSnapshot] = [:]
+    /// How many disks have had each name, the ones that left included.
+    private var arrivals: [String: Int] = [:]
+
+    mutating func update(_ event: DiskWatcher.Event, _ snapshot: DiskSnapshot) {
+        guard let name = snapshot.bsdName else { return }
+        if event == .appeared { arrivals[name, default: 0] += 1 }
+        snapshots[name] = event == .disappeared ? nil : snapshot
+    }
+
+    /// Nil while no disk has that name.
+    func arrival(of name: String) -> Int? {
+        snapshots[name] == nil ? nil : arrivals[name]
     }
 }
 

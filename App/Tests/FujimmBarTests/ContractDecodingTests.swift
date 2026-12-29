@@ -31,6 +31,16 @@ final class ContractDecodingTests: XCTestCase {
         XCTAssertEqual(summary.dryRun, true)
     }
 
+    /// The same document from a card that holds only files fujimm does not
+    /// copy. A binary without the two keys is the case above, and reads as an
+    /// empty card.
+    func testNothingToImportSaysWhatIsLeftOnTheCard() throws {
+        let line = #"{"schemaVersion":1,"status":"nothing-to-import","imported":0,"failed":0,"unreadable":[],"unknownExtensions":{"CR3":2}}"#
+        let summary = try JSONDecoder().decode(RunSummary.self, from: Data(line.utf8))
+
+        XCTAssertEqual(BackupState(report: summary), .backedUpExcept(files: 0, leftovers: Leftovers(extensions: ["CR3": 2])))
+    }
+
     /// A dry run over a partly imported card, with the phase 1 `byDay` field.
     func testDryRunSummaryWithByDayDecodes() throws {
         let line = """
@@ -69,11 +79,13 @@ final class ContractDecodingTests: XCTestCase {
 
     // MARK: - CLIEngine.decode(line:)
 
+    /// fujimm counts the files it passes over because the backup has them. The
+    /// panel is about the ones to copy.
     func testProgressLineBecomesAProgressEvent() throws {
         let line = """
-        {"event":"progress","index":60,"total":144,\
-        "file":"2026-08-05/Photos/DSCF6892.RAF","bytesDone":3420000000,\
-        "bytesTotal":12600000000,"rate":123700000,"eta":124}
+        {"event":"progress","index":161,"total":245,"skipped":101,\
+        "file":"2026-08-05/Photos/DSCF6892.RAF","bytesDone":13070000000,\
+        "bytesTotal":22250000000,"bytesSkipped":9650000000,"rate":123700000,"eta":74}
         """
         guard case .progress(let p)? = CLIEngine.decode(line: line) else {
             return XCTFail("expected a progress event")
@@ -83,17 +95,25 @@ final class ContractDecodingTests: XCTestCase {
         XCTAssertEqual(p.total, 144)
         XCTAssertEqual(p.file, "2026-08-05/Photos/DSCF6892.RAF")
         XCTAssertEqual(p.bytesDone, 3_420_000_000)
+        XCTAssertEqual(p.bytesTotal, 12_600_000_000)
         XCTAssertEqual(p.bytesPerSecond, 123_700_000)
-        XCTAssertEqual(p.eta, 124)
+        XCTAssertEqual(p.eta, 74)
         XCTAssertEqual(p.fraction, 3_420_000_000 / 12_600_000_000, accuracy: 0.0001)
+    }
+
+    /// Before 1.3.0 a line did not say how much of it was only passed over.
+    /// Better a bar that waits than one that calls it copied.
+    func testAProgressLineThatDoesNotSayWhatItPassedOverIsLeftOut() {
+        let line = #"{"event":"progress","index":161,"total":245,"file":"a.RAF","bytesDone":130,"bytesTotal":200}"#
+        XCTAssertNil(CLIEngine.decode(line: line))
     }
 
     /// The contract calls `rate` and `eta` optional. Missing them must not
     /// drop the line: the file name and the counts are still worth showing.
     func testProgressLineWithoutRateOrEtaStillDecodes() throws {
         let line = """
-        {"event":"progress","index":1,"total":2,"file":"a.RAF",\
-        "bytesDone":10,"bytesTotal":100}
+        {"event":"progress","index":1,"total":2,"skipped":0,"file":"a.RAF",\
+        "bytesDone":10,"bytesTotal":100,"bytesSkipped":0}
         """
         guard case .progress(let p)? = CLIEngine.decode(line: line) else {
             return XCTFail("expected a progress event")

@@ -18,6 +18,8 @@ final class ProgressTests: XCTestCase {
         var file: String
         var bytesDone: Int64
         var bytesTotal: Int64
+        var skipped: Int
+        var bytesSkipped: Int64
         var rate: Double?
         var eta: Double?
     }
@@ -43,6 +45,8 @@ final class ProgressTests: XCTestCase {
                 file: try XCTUnwrap(object["file"] as? String, "no file: \(text)"),
                 bytesDone: try XCTUnwrap((object["bytesDone"] as? NSNumber)?.int64Value),
                 bytesTotal: try XCTUnwrap((object["bytesTotal"] as? NSNumber)?.int64Value),
+                skipped: try XCTUnwrap(object["skipped"] as? Int, "no skipped: \(text)"),
+                bytesSkipped: try XCTUnwrap((object["bytesSkipped"] as? NSNumber)?.int64Value),
                 rate: (object["rate"] as? NSNumber)?.doubleValue,
                 eta: (object["eta"] as? NSNumber)?.doubleValue
             )
@@ -136,6 +140,51 @@ final class ProgressTests: XCTestCase {
         let planned = (try XCTUnwrap(run.json)["plannedBytes"] as? NSNumber)?.int64Value
         for event in try progress(of: run) {
             XCTAssertEqual(event.bytesTotal, planned)
+        }
+    }
+
+    /// Files that are there already move `index` and `bytesDone` like the
+    /// others. A caller that shows how much is copied, or how fast, has to be
+    /// able to take them out: 1.3.0 is the first to say (additive).
+    func testFilesThatWereThereAreToldApartFromTheOnesCopied() throws {
+        let sandbox = try Sandbox()
+        let card = try weightyCard(sandbox, files: 6, megabytes: 4)
+        let dest = try sandbox.directory("dest")
+        let arguments = sandbox.arguments(source: card.root, dest: dest, ["--json", "--progress", "ndjson"])
+        let file: Int64 = 4 * 1024 * 1024
+
+        // One of the two days, into an empty folder: nothing to pass over.
+        let first = try Harness.run(arguments + ["--since", FixtureCard.dayA, "--until", FixtureCard.dayA])
+        XCTAssertEqual(first.int("copied"), 3)
+        for event in try progress(of: first) {
+            XCTAssertEqual(event.skipped, 0)
+            XCTAssertEqual(event.bytesSkipped, 0)
+        }
+
+        // Both days. In which order a folder lists its files is not fixed, so
+        // the last line can come before the last of either.
+        let second = try Harness.run(arguments)
+        XCTAssertEqual(second.int("copied"), 3)
+        XCTAssertEqual(second.int("skipped"), 3)
+        let events = try progress(of: second)
+        for event in events {
+            XCTAssertEqual(event.bytesSkipped, Int64(event.skipped) * file)
+            XCTAssertLessThanOrEqual(event.bytesSkipped, event.bytesDone)
+            if event.bytesDone == event.bytesSkipped {
+                XCTAssertNil(event.rate, "nothing is copied yet, whatever was passed over")
+            }
+        }
+        let last = try XCTUnwrap(events.last)
+        XCTAssertTrue([2, 3].contains(last.skipped), "\(last.skipped) of the 3 files that were there")
+        XCTAssertGreaterThanOrEqual(last.bytesDone - last.bytesSkipped, 2 * file)
+
+        // A third run finds everything there.
+        let third = try Harness.run(arguments)
+        XCTAssertEqual(third.int("skipped"), 6)
+        for event in try progress(of: third) {
+            XCTAssertEqual(event.bytesDone, event.bytesSkipped)
+            XCTAssertNil(event.rate)
+            XCTAssertNil(event.eta)
         }
     }
 

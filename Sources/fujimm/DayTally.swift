@@ -16,7 +16,8 @@ import Foundation
 /// not "the top-level `planned`, split" in every mode: a run that fails or is
 /// interrupted leaves files on the card, and reporting 0 for them would tell a
 /// consumer the day is safe. `planned == 0` has to mean "nothing of this day is
-/// left", whatever ended the run.
+/// left", whatever ended the run. After a dry run it is `skipped` that says so,
+/// once it counts every file of the day: name clashes are in neither (below).
 struct DayTally {
     let day: String
     var photos = 0

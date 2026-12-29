@@ -141,9 +141,29 @@ Term.clearStatus()
 let allItems = scans.flatMap { $0.1.items }
 let totalBytes = allItems.reduce(Int64(0)) { $0 + $1.size }
 
+// What stays on the card whatever is copied. These were previously reachable
+// only in text mode: a scripted `fujimm --json` saw {"status":"ok"} for a run
+// that left an unreadable folder full of photographs on the card.
+let unreadable = scans.flatMap { $0.1.unreadable }
+let unknownExtensions = scans.reduce(into: [String: Int]()) { acc, entry in
+    for (ext, n) in entry.1.unknownExtensions { acc[ext, default: 0] += n }
+}
+let unreadableJSON = unreadable
+    .map { "{\"path\":\(jsonString($0.0.path)),\"reason\":\(jsonString($0.1))}" }
+    .joined(separator: ",")
+let unknownJSON = unknownExtensions.sorted { $0.key < $1.key }
+    .map { "\(jsonString($0.key)):\($0.value)" }
+    .joined(separator: ",")
+
 if allItems.isEmpty {
     if options.json {
-        print(#"{"schemaVersion":1,"status":"nothing-to-import","imported":0,"failed":0}"#)
+        // Both keys here too: a card that holds nothing fujimm copies is not
+        // an empty card, and a caller deciding whether it can be ejected and
+        // formatted has only this line to go by.
+        print("""
+        {"schemaVersion":1,"status":"nothing-to-import","imported":0,"failed":0,\
+        "unreadable":[\(unreadableJSON)],"unknownExtensions":{\(unknownJSON)}}
+        """)
     } else {
         print("Nothing to import.")
         for (c, s) in scans where !s.unknownExtensions.isEmpty {
@@ -292,8 +312,11 @@ for (index, item) in allItems.enumerated() {
     // throughput figure and the JSON just as much as a plain copy's.
     case .copied(let b), .overwritten(let b), .renamed(_, let b):
         copiedBytes += b
-    case .skippedIdentical, .wouldCopy:
+    case .skippedIdentical:
         // Skipped and planned items still advance the byte counter for ETA purposes.
+        doneBytes += item.size
+        reporter?.passedOver(bytes: item.size)
+    case .wouldCopy:
         doneBytes += item.size
     case .failed, .interrupted:
         break
@@ -326,14 +349,6 @@ for r in records {
 
 let wasInterrupted = copier.interrupted
 
-// Everything the run did NOT copy. These were previously reachable only in text
-// mode: a scripted `fujimm --json` saw {"status":"ok"} for a run that left an
-// unreadable folder full of photographs on the card.
-let unreadable = scans.flatMap { $0.1.unreadable }
-let unknownExtensions = scans.reduce(into: [String: Int]()) { acc, entry in
-    for (ext, n) in entry.1.unknownExtensions { acc[ext, default: 0] += n }
-}
-
 if options.json {
     let days = Set(allItems.map { $0.date.day }).sorted()
     // Additive in schemaVersion 1: the panel needs to say which days are
@@ -350,11 +365,6 @@ if options.json {
         guard case .failed(let why) = r.outcome else { return "{}" }
         return "{\"path\":\(jsonString(r.item.source.path)),\"reason\":\(jsonString(why))}"
     }
-    let unreadableObjects = unreadable.map {
-        "{\"path\":\(jsonString($0.0.path)),\"reason\":\(jsonString($0.1))}"
-    }
-    let unknownObjects = unknownExtensions.sorted { $0.key < $1.key }
-        .map { "\(jsonString($0.key)):\($0.value)" }
     print("""
     {"schemaVersion":1,\
     "status":\(jsonString(wasInterrupted ? "interrupted"
@@ -366,10 +376,10 @@ if options.json {
     "scanned":\(allItems.count),\
     "copied":\(copiedCount),"renamed":\(renamedCount),"skipped":\(skippedCount),\
     "planned":\(plannedCount),"failed":\(failedCount),\
-    "bytes":\(copiedBytes),"plannedBytes":\(plannedBytes),\
+    "bytes":\(copiedBytes),"plannedBytes":\(plannedBytes),"renamedBytes":\(renamedBytes),\
     "failures":[\(failureObjects.joined(separator: ","))],\
-    "unreadable":[\(unreadableObjects.joined(separator: ","))],\
-    "unknownExtensions":{\(unknownObjects.joined(separator: ","))},\
+    "unreadable":[\(unreadableJSON)],\
+    "unknownExtensions":{\(unknownJSON)},\
     "seconds":\(String(format: "%.2f", elapsed))}
     """)
 } else if !options.quiet {

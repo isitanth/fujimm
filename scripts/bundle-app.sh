@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Assemble App/build/FujimmBar.app from the two packages, ad-hoc signed.
+# Assemble App/build/Fujimm.app from the two packages, ad-hoc signed.
 #
 # There is no paid Apple Developer account and there will not be one (see
 # docs/menubar-app.md, decision 7), so the bundle is signed with `codesign
@@ -18,7 +18,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP="$ROOT/App"
 BUILD="$APP/build"
-BUNDLE="$BUILD/FujimmBar.app"
+BUNDLE="$BUILD/Fujimm.app"
 CONTENTS="$BUNDLE/Contents"
 
 DO_INSTALL=0
@@ -42,6 +42,14 @@ if [ -z "$VERSION" ]; then
     exit 1
 fi
 
+# What App/Package.swift builds for. The two have to agree: a lower one here
+# would let the app be opened on a system it crashes on.
+MINIMUM_MACOS="$(sed -n 's/.*platforms: \[\.macOS(\.v\([0-9][0-9]*\))\].*/\1.0/p' "$APP/Package.swift")"
+if [ -z "$MINIMUM_MACOS" ]; then
+    echo "error: cannot read the minimum macOS from App/Package.swift" >&2
+    exit 1
+fi
+
 echo "==> building fujimm (CLI, release)"
 ( cd "$ROOT" && swift build -c release )
 echo "==> building FujimmBar (app, release)"
@@ -57,24 +65,32 @@ echo "==> assembling $BUNDLE"
 rm -rf "$BUNDLE"
 mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
 
+# The app is Fujimm everywhere a person reads its name, and its executable is
+# not: beside `fujimm`, on a disk that does not tell case apart, `Fujimm` would
+# be the same file.
 cp "$APP_BIN" "$CONTENTS/MacOS/FujimmBar"
 # The app runs this copy, not whatever is on PATH, so the two can never drift
 # apart: CLIEngine.locate() looks in the bundle first. FUJIMM_PATH still
 # overrides it for development.
 cp "$CLI_BIN" "$CONTENTS/MacOS/fujimm"
 
-# There is no app icon yet. Ship the generic one until there is, and pick one up
-# the moment it appears, so adding artwork later is a drop-in and not a change
-# to this script.
-ICON_ENTRY=""
-if [ -f "$APP/Resources/AppIcon.icns" ]; then
-    cp "$APP/Resources/AppIcon.icns" "$CONTENTS/Resources/AppIcon.icns"
-    ICON_ENTRY="    <key>CFBundleIconFile</key>
-    <string>AppIcon</string>"
-    echo "    icon: App/Resources/AppIcon.icns"
-else
-    echo "    icon: none yet (generic); drop one at App/Resources/AppIcon.icns"
-fi
+# The icon is an Icon Composer document. One actool call writes both forms of
+# it, the Liquid Glass one that follows the user's icon style (Assets.car) and
+# a plain AppIcon.icns, and the two Info.plist keys that name them. actool
+# comes with Xcode, not with the Command Line Tools. Fail without it: a release
+# with the generic icon looks like a release.
+echo "==> compiling the icon"
+ICON="$APP/Resources/AppIcon.icon"
+ICON_PLIST="$BUILD/AppIcon-partial.plist"
+xcrun actool --output-format human-readable-text --notices --warnings --errors \
+    --app-icon AppIcon --platform macosx --minimum-deployment-target "$MINIMUM_MACOS" \
+    --target-device mac --standalone-icon-behavior all \
+    --output-partial-info-plist "$ICON_PLIST" \
+    --compile "$CONTENTS/Resources" "$ICON"
+[ -f "$CONTENTS/Resources/Assets.car" ] || {
+    echo "error: actool wrote no Assets.car from $ICON (it needs Xcode 27)" >&2
+    exit 1
+}
 
 # Quoted heredoc, placeholders substituted afterwards. An unquoted one expands
 # whatever it contains, and the first draft of this script had the words
@@ -88,9 +104,9 @@ cat > "$CONTENTS/Info.plist" <<'PLIST'
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>FujimmBar</string>
+    <string>Fujimm</string>
     <key>CFBundleDisplayName</key>
-    <string>FujimmBar</string>
+    <string>Fujimm</string>
     <key>CFBundleIdentifier</key>
     <string>com.isitanth.FujimmBar</string>
     <key>CFBundleExecutable</key>
@@ -102,8 +118,7 @@ cat > "$CONTENTS/Info.plist" <<'PLIST'
     <key>CFBundleVersion</key>
     <string>@VERSION@</string>
     <key>LSMinimumSystemVersion</key>
-    <string>14.0</string>
-@ICON@
+    <string>@MINIMUM_MACOS@</string>
     <!-- A menu bar app: no Dock icon, no main menu. LSUIElement is what
          replaces the setActivationPolicy(.accessory) call, which now runs only
          when the app is started outside a bundle by swift run. -->
@@ -115,19 +130,14 @@ cat > "$CONTENTS/Info.plist" <<'PLIST'
 </plist>
 PLIST
 
-python3 - "$CONTENTS/Info.plist" "$VERSION" "$ICON_ENTRY" <<'SUBST'
-import pathlib, sys
-path, version, icon = sys.argv[1], sys.argv[2], sys.argv[3]
-p = pathlib.Path(path)
-text = p.read_text().replace("@VERSION@", version)
-# Drop the placeholder's whole line when there is no icon, rather than leaving
-# a blank one in the middle of the dict.
-text = "\n".join(
-    line for line in text.split("\n")
-    if line.strip() != "@ICON@" or icon
-).replace("@ICON@", icon)
-p.write_text(text)
-SUBST
+sed -i '' -e "s/@VERSION@/$VERSION/g" -e "s/@MINIMUM_MACOS@/$MINIMUM_MACOS/g" "$CONTENTS/Info.plist"
+# CFBundleIconFile names the plain icon, and is there only if actool wrote one.
+for key in CFBundleIconName CFBundleIconFile; do
+    value="$(/usr/libexec/PlistBuddy -c "Print :$key" "$ICON_PLIST" 2>/dev/null)" || continue
+    /usr/libexec/PlistBuddy -c "Add :$key string $value" "$CONTENTS/Info.plist"
+done
+ICON_NAME="$(plutil -extract CFBundleIconName raw "$CONTENTS/Info.plist")"
+echo "    icon: $ICON_NAME"
 
 plutil -lint "$CONTENTS/Info.plist"
 
@@ -151,29 +161,31 @@ fi
 if [ "$DO_INSTALL" = 1 ]; then
     echo "==> installing to /Applications"
     # Quit a running copy first, or the copy lands under a running binary.
-    osascript -e 'tell application "FujimmBar" to quit' 2>/dev/null || true
+    osascript -e 'tell application id "com.isitanth.FujimmBar" to quit' 2>/dev/null || true
     pkill -x FujimmBar 2>/dev/null || true
-    rm -rf "/Applications/FujimmBar.app"
-    cp -R "$BUNDLE" "/Applications/FujimmBar.app"
-    echo "    /Applications/FujimmBar.app"
+    # FujimmBar.app is what it was called before. Left beside the new one it
+    # would be a second app with the same identifier.
+    rm -rf "/Applications/FujimmBar.app" "/Applications/Fujimm.app"
+    cp -R "$BUNDLE" "/Applications/Fujimm.app"
+    echo "    /Applications/Fujimm.app"
 fi
 
 if [ "$DO_DMG" = 1 ]; then
     echo "==> building DMG"
     STAGE="$BUILD/dmg"
-    rm -rf "$STAGE" "$BUILD/FujimmBar-$VERSION.dmg"
+    rm -rf "$STAGE" "$BUILD/Fujimm-$VERSION.dmg"
     mkdir -p "$STAGE"
-    cp -R "$BUNDLE" "$STAGE/FujimmBar.app"
+    cp -R "$BUNDLE" "$STAGE/Fujimm.app"
     ln -s /Applications "$STAGE/Applications"
     # hdiutil create fails now and then with "Resource busy" while XProtect
     # or Spotlight is still reading the freshly copied bundle. Retry on any
     # failure, with a clean slate each time, rather than match the message:
     # hdiutil prints it in the system language ("Ressource occupée" here), so
     # a text match would never fire. A real failure costs 14 s more.
-    DMG_OUT="$BUILD/FujimmBar-$VERSION.dmg"
+    DMG_OUT="$BUILD/Fujimm-$VERSION.dmg"
     for wait in 2 4 8 0; do
         rm -f "$DMG_OUT"
-        if OUT="$(hdiutil create -srcfolder "$STAGE" -volname "FujimmBar $VERSION" \
+        if OUT="$(hdiutil create -srcfolder "$STAGE" -volname "Fujimm $VERSION" \
                 -format UDZO "$DMG_OUT" 2>&1)"; then
             break
         fi
@@ -186,11 +198,11 @@ if [ "$DO_DMG" = 1 ]; then
         sleep "$wait"
     done
     rm -rf "$STAGE"
-    echo "    $BUILD/FujimmBar-$VERSION.dmg"
+    echo "    $BUILD/Fujimm-$VERSION.dmg"
 fi
 
 echo
-echo "FujimmBar $VERSION — $BUNDLE"
+echo "Fujimm $VERSION — $BUNDLE"
 echo "ad-hoc signed, not notarized: anyone who DOWNLOADS this needs"
-echo "  xattr -dr com.apple.quarantine /Applications/FujimmBar.app"
+echo "  xattr -dr com.apple.quarantine /Applications/Fujimm.app"
 echo "Copying it locally, as --install does, sets no quarantine flag."
