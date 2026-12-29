@@ -35,6 +35,9 @@ struct FujimmPanel: View {
                 .padding(.leading, theme.horizontalPadding - theme.tileInset)
                 .frame(height: 30)
         }
+        // The one change a tile shows that its item does not hold: after a
+        // Stop, Unmount is back only once fujimm has exited.
+        .animation(theme.motion.settle, value: store.isImporting)
         .background {
             // The menu's commands once more, out of sight, so that their
             // shortcuts work while it is closed.

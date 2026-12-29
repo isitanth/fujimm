@@ -74,7 +74,7 @@ final class MotionTuning {
     /// Sends the next volume to the zone it is not in.
     func moveNext(in store: BarStore) {
         let name = Self.travellers[trips % Self.travellers.count]
-        guard let device = store.panelDevices.first(where: { $0.name == name }), !store.isBusy(device) else { return }
+        guard let device = store.panelDevices.first(where: { $0.name == name }), !store.isBusy(device, for: .unmount) else { return }
         trips += 1
         if device.isMounted { store.unmount(device) } else { store.mount(device) }
     }

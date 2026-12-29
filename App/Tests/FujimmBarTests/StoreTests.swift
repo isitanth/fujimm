@@ -253,19 +253,10 @@ private actor FakeWorld: FujimmEngine, DiskControlling {
         return report
     }
 
-    nonisolated func importCard(
-        _ card: CardInfo, destination: URL, options: ImportOptions
-    ) -> AsyncThrowingStream<ImportEvent, Error> {
-        AsyncThrowingStream { continuation in
-            Task {
-                do {
-                    try await self.importOnce()
-                    continuation.yield(.finished(RunSummary(status: "ok")))
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
-            }
+    nonisolated func importCard(_ card: CardInfo, destination: URL, options: ImportOptions) -> ImportRun {
+        ImportRun { report in
+            try await self.importOnce()
+            report(.finished(RunSummary(status: "ok")))
         }
     }
 

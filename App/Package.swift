@@ -17,7 +17,7 @@ import PackageDescription
 //   FujimmBar      the fujimm menu bar app, built from GlassMenuKit
 //   GlassMenuKitTests  the kit's arithmetic: where zones, tiles and the window go
 //   FujimmBarTests the pure logic: decoding the CLI's JSON, and the values the
-//                  panel derives from it. No window, no card, no subprocess.
+//                  panel derives from it. No window, no card, no fujimm.
 let package = Package(
     name: "FujimmBar",
     platforms: [.macOS(.v27)],

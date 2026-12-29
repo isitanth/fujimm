@@ -74,16 +74,17 @@ enum EjectFlow {
         if choices.indices.contains(pressed) { choices[pressed].action() }
     }
 
-    /// Nil when it cannot be done now: another import is running, or the
-    /// backup disk is not mounted. A card that is not mounted is mounted first.
-    private static func remedy(
+    /// Nil when it cannot be done now: another import is running, the backup
+    /// disk is not mounted, or one of the two volumes is on its way out. A
+    /// card that is not mounted is mounted first.
+    static func remedy(
         _ remedy: EjectQuestion.Remedy, for device: PanelDevice, store: BarStore
     ) -> (title: String, action: () -> Void)? {
         let title: String
         let apply: @MainActor (CardItem) -> Void
         switch remedy {
         case .backUp:
-            guard !store.isImporting, store.destinationInfo != nil else { return nil }
+            guard let card = device.card, store.canStartImport(card) else { return nil }
             title = "Back Up First"
             apply = { store.startImport($0.id) }
         case .showInFinder:

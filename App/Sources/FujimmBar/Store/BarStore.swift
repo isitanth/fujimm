@@ -40,6 +40,10 @@ final class BarStore {
     /// that volume is not mounted.
     private(set) var destinationInfo: DestinationInfo?
 
+    /// The running import, as it was started: Settings can change the backup
+    /// folder meanwhile, and a listing can miss the card.
+    private var importRoute: ImportRoute?
+
     let isLive: Bool
     let engineDescription: String
 
@@ -55,8 +59,9 @@ final class BarStore {
     @ObservationIgnored private var insertions = InsertionTracker()
     /// Set by Stop, so the end of that run is not reported as a failure.
     @ObservationIgnored private var stopRequested = false
-    /// Opens the panel; set by the app. For a notification's "Back up" that
-    /// cannot start: the panel shows why.
+    /// Opens the panel; set by the app. For what was asked outside it and
+    /// cannot be done, a notification's "Back up" or an answer to the question
+    /// before Eject: the panel shows what is going on.
     @ObservationIgnored var showPanel: () -> Void = {}
     /// Whether the panel is open right now; set by the app. An import that
     /// ends while it is open has been seen as it ended (GlyphOutcomes).
@@ -64,6 +69,10 @@ final class BarStore {
     /// A notification's "Back up" that arrived before the first refresh had
     /// listed any card: the click that launched the app.
     @ObservationIgnored private var pendingBackUp: String?
+    /// How many operations each volume was asked for, by `PanelDevice.id`:
+    /// what tells one from the next of the same kind. Kept when the volume
+    /// goes, since the answer can come later still.
+    @ObservationIgnored private var requests: [String: Int] = [:]
     /// What to do with a card once it is mounted, by `PanelDevice.id`.
     @ObservationIgnored private var afterMount: [String: @MainActor (CardItem) -> Void] = [:]
     /// Held while an import runs, so App Nap does not throttle the run or
@@ -147,19 +156,43 @@ final class BarStore {
         return devices
     }
 
-    var isImporting: Bool {
-        importTask != nil || cards.contains { $0.state.isImporting }
-    }
+    var isImporting: Bool { importRoute != nil }
 
     /// Whether "Back up" can be pressed for that card now.
     func canBackUp(_ card: CardItem) -> Bool {
-        card.state.canImport && !isImporting && destinationInfo != nil
+        card.state.canImport && canStartImport(card)
     }
 
-    /// Whether that volume is being written to or read from by an import: it
-    /// stays mounted until that is over.
-    func isBusy(_ device: PanelDevice) -> Bool {
-        isImporting && (device.card?.state.isImporting == true || device.volume.map(isDestination) == true)
+    /// Whether an import of that card may start now. What its last check said
+    /// is not asked: "Back Up First" is also for a card still being checked.
+    func canStartImport(_ card: CardItem) -> Bool {
+        route(for: card) != nil
+    }
+
+    /// What that import would use; nil while it may not start.
+    private func route(for card: CardItem) -> ImportRoute? {
+        guard !isImporting, destinationInfo != nil else { return nil }
+        let route = ImportRoute(from: card, to: destination, among: panelDevices)
+        return pending.contains { id, operation in isCut(route, by: operation, on: id) } ? nil : route
+    }
+
+    /// Whether that has to wait for the running import, which reads or writes
+    /// a volume it would take away.
+    func isBusy(_ device: PanelDevice, for operation: DiskOperation) -> Bool {
+        guard let importRoute else { return false }
+        return isCut(importRoute, by: operation, on: device.id)
+    }
+
+    /// The rule between an import and the volumes at its two ends, the same
+    /// whichever comes first: it does not start while one is on its way out,
+    /// and none leaves while it runs.
+    ///
+    /// By id, on the volumes as they are now: the question before Eject still
+    /// holds the tile it was asked about, however long the answer takes.
+    private func isCut(_ route: ImportRoute, by operation: DiskOperation, on id: PanelDevice.ID) -> Bool {
+        let devices = panelDevices
+        guard let device = devices.first(where: { $0.id == id }) else { return false }
+        return devices.contains { route.needs($0) && operation.takesAway($0, askedOf: device) }
     }
 
     /// What the menu bar glyph stands for: the most urgent card, a card
@@ -421,10 +454,13 @@ final class BarStore {
     /// A single day never asks for --eject: the CLI would refuse anyway,
     /// since the other days are still on the card.
     func startImport(_ id: String, day: String? = nil) {
-        guard importTask == nil, destinationInfo != nil, let card = cards.first(where: { $0.id == id }) else { return }
-        let stream = engine.importCard(
+        guard let card = cards.first(where: { $0.id == id }), let route = route(for: card) else {
+            return showPanel()
+        }
+        importRoute = route
+        let run = engine.importCard(
             card.info,
-            destination: destination,
+            destination: route.destination,
             options: ImportOptions(verify: verify, ejectWhenDone: ejectAfterImport && day == nil, day: day)
         )
         glyphOutcomes.importStarted(card: card.glyphKey)
@@ -440,7 +476,7 @@ final class BarStore {
             var summary: RunSummary?
             var failure: Error?
             do {
-                for try await event in stream {
+                for try await event in run.events {
                     switch event {
                     case .progress(let progress):
                         setState(.importing(progress), for: id)
@@ -450,11 +486,6 @@ final class BarStore {
                 }
             } catch {
                 failure = error
-            }
-            importTask = nil
-            if let activity = importActivity {
-                ProcessInfo.processInfo.endActivity(activity)
-                importActivity = nil
             }
             let outcome = ImportOutcome(summary: summary, error: failure, stopRequested: stopRequested)
             // Before the card goes to checking, in the same turn: the glyph
@@ -467,10 +498,18 @@ final class BarStore {
             if let notice = Notice(.importEnded(card: name, day: day, outcome: outcome)) {
                 notifier.post(notice)
             }
-            // Not in this task: Stop cancelled it, and in a cancelled task
-            // the refresh's dry runs would fail (MockWorld's sleep throws at
-            // once; ProcessRunner only works by the order of its checks).
-            Task { await self.refresh(.importEnded) }
+            // Stop ends the loop above at once, and fujimm a moment later.
+            // Until then it uses both volumes, and another run would meet it.
+            // The card is compared meanwhile, as it says.
+            if stopRequested { Task { await refresh(.importEnded) } }
+            await run.process.value
+            importTask = nil
+            importRoute = nil
+            if let activity = importActivity {
+                ProcessInfo.processInfo.endActivity(activity)
+                importActivity = nil
+            }
+            await refresh(.importEnded)
         }
     }
 
@@ -485,7 +524,8 @@ final class BarStore {
     /// found by volume UUID, since it may have been renamed or remounted
     /// since the notification went out.
     /// When it cannot start, the panel opens instead, so the click is not
-    /// silently lost: it shows the card backed up, gone, or already importing.
+    /// silently lost: it shows the card backed up, gone, already importing, or
+    /// a volume on its way out.
     func backUp(volumeUUID: String) {
         guard let card = cards.first(where: { $0.device?.volumeUUID == volumeUUID }) else {
             if !hasRefreshed {
@@ -542,8 +582,13 @@ final class BarStore {
 
     private func perform(_ operation: DiskOperation, on device: PanelDevice) {
         guard pending[device.id] == nil else { return }
+        // Its button is off. The question before Eject and an open menu keep
+        // theirs when a copy starts behind them: the panel shows that copy.
+        guard !isBusy(device, for: operation) else { return showPanel() }
         pending[device.id] = operation
         problems[device.id] = nil
+        requests[device.id, default: 0] += 1
+        let request = requests[device.id]
         let disks = self.disks
         Task {
             do {
@@ -554,6 +599,7 @@ final class BarStore {
                 case .eject: try await disks.eject(device.id)
                 }
             } catch {
+                guard requests[device.id] == request else { return }
                 pending[device.id] = nil
                 afterMount[device.id] = nil
                 problems[device.id] = operation.problem(error.localizedDescription)
@@ -561,8 +607,10 @@ final class BarStore {
             await refresh(.action)
             // Normally gone since the listing that showed the result. Not when
             // diskutil answered that all went well and the volume is where it
-            // was, because something mounted it again at once.
-            if pending[device.id] == operation { pending[device.id] = nil }
+            // was, because something mounted it again at once. By request: a
+            // refresh lasts as long as its dry runs, and the same thing may
+            // have been asked of the volume again meanwhile.
+            if requests[device.id] == request { pending[device.id] = nil }
         }
     }
 
@@ -586,7 +634,7 @@ final class BarStore {
     /// Whether the backup folder is on that volume. One that is not mounted is
     /// known by the name the folder's path has for it.
     func isDestination(_ device: RemovableDevice) -> Bool {
-        if let mount = device.mountPoint { return destination.path.hasPrefix(mount + "/") }
+        if let mount = device.mountPoint { return destination.isOnVolume(mountedAt: mount) }
         return DestinationInfo.externalVolumeName(of: destination) == device.name
     }
 
@@ -683,6 +731,7 @@ extension BarStore {
                 bytesDone: 3_420_000_000, bytesTotal: 12_600_000_000,
                 bytesPerSecond: 123_700_000, eta: 124
             ))
+            store.importRoute = store.route(for: store.cards[0])
         case .unmounting:
             store.pending[store.cards[0].diskTarget] = .unmount
         case .inUse:

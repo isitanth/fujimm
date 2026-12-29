@@ -61,7 +61,7 @@ struct DeviceTile: View {
         } else if device.isMounted {
             Button("Unmount") { store.unmount(device) }
                 .buttonStyle(PanelButtonStyle())
-                .disabled(store.isBusy(device))
+                .disabled(store.isBusy(device, for: .unmount))
                 .accessibilityLabel("Unmount \(device.name)")
         } else {
             HStack(spacing: 2) {
@@ -71,6 +71,7 @@ struct DeviceTile: View {
                 RowActionButton(.symbol("eject.fill"), help: "Eject \(device.name)") {
                     EjectFlow.request(device, store: store)
                 }
+                .disabled(store.isBusy(device, for: .eject))
             }
         }
     }
@@ -93,11 +94,11 @@ struct DeviceMenu: View {
             Button("Show in Finder") { store.showInFinder(device) }
             Divider()
             Button("Unmount") { store.unmount(device) }
-                .disabled(store.isBusy(device))
+                .disabled(store.isBusy(device, for: .unmount))
         } else {
             Button("Mount") { store.mount(device) }
         }
         Button("Eject") { EjectFlow.request(device, store: store) }
-            .disabled(store.isBusy(device))
+            .disabled(store.isBusy(device, for: .eject))
     }
 }

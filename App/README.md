@@ -110,7 +110,8 @@ login item and the notifications are logged at `.notice`:
 `Tests/GlassMenuKitTests` holds the kit's arithmetic: where zones, tiles and the
 window go, and what a press on the screen lands on. `Tests/FujimmBarTests` holds
 the app's logic: decoding the CLI's JSON, the panel's states and words, the
-store's moves and failures against a world that answers at once, the login
-switch for every SMAppService status, the DiskArbitration description and the
-debouncer, the insertion rule, and which event produces which notification. No
-window, no card, no subprocess, and never the notification center.
+store's moves and failures against a world that answers at once or when it is
+told to, the login switch for every SMAppService status, the DiskArbitration
+description and the debouncer, the insertion rule, which event produces which
+notification, and Stop down to the process, with a script in fujimm's place. No
+window, no card, no fujimm, and never the notification center.

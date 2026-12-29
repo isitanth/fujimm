@@ -194,11 +194,11 @@ launch; a refusal sends nothing more. While the question is unanswered, a
 later notice replaces an earlier one with the same id rather than queueing
 behind it. A click opens the panel; "Back up" starts the panel's own import
 through `BarStore`, under the panel's own conditions. When it cannot start
-(the card is backed up, gone, or another import runs) it opens the panel
-instead, and when its click is what launched the app it waits for the first
-refresh to list the card. Without an app bundle (swift run, `--probe`, the test runner)
-`UNUserNotificationCenter.current()` would kill the process, so there the
-notifier is one that sends nothing.
+(the card is backed up or gone, another import runs, or a volume it needs is on
+its way out) it opens the panel instead, and when its click is what launched the
+app it waits for the first refresh to list the card. Without an app bundle
+(swift run, `--probe`, the test runner) `UNUserNotificationCenter.current()`
+would kill the process, so there the notifier is one that sends nothing.
 
 ## Decisions
 
@@ -411,6 +411,16 @@ that state changes.
   then it stays put with a spinner (`BarStore.pending`); if the answer is no,
   it stays put and says why (`BarStore.problems`: "Not unmounted: in use by
   Photos"). Nothing on screen is ever ahead of the disk.
+- **A copy and its volumes wait for each other.** Back up is off while the card
+  or the backup disk is on its way out. While a copy runs, Unmount and Eject are
+  off for both, until fujimm has exited: after a Stop it may still have a file
+  to finish, and one stuck on a dead reader holds them until the app is quit.
+  Eject takes the whole disk, so it is off for the disk's other volumes too.
+  This is one rule, `BarStore.isCut`. The buttons read it, through `canBackUp`,
+  `canStartImport` and `isBusy`; `startImport` and `perform` obey it, because the
+  question before Eject can be answered after a copy has started behind it. The
+  panel then opens on what is going on. An unmount asked in Finder is not the
+  app's to refuse.
 - **One thing unfolds.** Only a mounted camera card has a backup to talk
   about, so only that tile is tall. Unmounted, it folds to one line and keeps
   its percentage. With more than two cards mounted the days are folded away,

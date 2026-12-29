@@ -23,7 +23,7 @@ struct ProcessResult: Sendable {
 /// Runs a command, collecting stdout and stderr concurrently (so neither pipe
 /// can fill and stall the child), optionally handing each stdout line to
 /// `onLine` as it arrives. Cancelling the calling task sends SIGINT, which is
-/// what fujimm handles as Ctrl-C.
+/// what fujimm handles as Ctrl-C; a command not launched yet never is.
 enum ProcessRunner {
     static func run(
         _ executable: URL,
@@ -64,7 +64,7 @@ enum ProcessRunner {
                     ))
                 }
                 do {
-                    try process.run()
+                    try handle.launch()
                 } catch {
                     continuation.resume(throwing: error)
                 }
@@ -75,11 +75,27 @@ enum ProcessRunner {
     }
 }
 
+/// The cancellation comes from another thread, and can come before the launch:
+/// there is nothing to signal then, and nothing would stop the run afterwards.
 private final class InterruptHandle: @unchecked Sendable {
+    private let lock = NSLock()
     private let process: Process
+    private var isInterrupted = false
+
     init(_ process: Process) { self.process = process }
+
+    func launch() throws {
+        try lock.withLock {
+            guard !isInterrupted else { throw CancellationError() }
+            try process.run()
+        }
+    }
+
     func interrupt() {
-        if process.isRunning { process.interrupt() }
+        lock.withLock {
+            isInterrupted = true
+            if process.isRunning { process.interrupt() }
+        }
     }
 }
 

@@ -27,6 +27,7 @@ struct DiskutilService: DiskControlling {
                 || (info["RemovableMediaOrExternalDevice"] as? Bool ?? false)
             guard removable, info["BusProtocol"] as? String != "Disk Image" else { continue }
             let bus = info["BusProtocol"] as? String
+            let store = (disk["APFSPhysicalStores"] as? [[String: Any]])?.first?["DeviceIdentifier"] as? String
 
             let children = (disk["Partitions"] as? [[String: Any]] ?? [])
                 + (disk["APFSVolumes"] as? [[String: Any]] ?? [])
@@ -46,7 +47,8 @@ struct DiskutilService: DiskControlling {
                     mountPoint: mountPoint,
                     totalSize: (volume["Size"] as? NSNumber)?.int64Value ?? 0,
                     busProtocol: bus,
-                    freeSpace: mountPoint.flatMap(Self.freeSpace(at:))
+                    freeSpace: mountPoint.flatMap(Self.freeSpace(at:)),
+                    physicalDisk: store.map(RemovableDevice.wholeDisk(of:))
                 ))
             }
         }

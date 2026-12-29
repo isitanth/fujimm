@@ -10,19 +10,51 @@ final class BarStoreGlyphTests: XCTestCase {
 
     // MARK: Harness
 
-    /// Cards and disks with no delay. An import ends the way the test says.
+    /// Cards and disks with no delay, unless the test holds them. An import
+    /// ends the way the test says.
     actor World: FujimmEngine, DiskControlling {
         struct Volume: Sendable {
             var device: RemovableDevice
             /// Has a DCIM folder: fujimm lists it while it is mounted.
             var isCard: Bool
             var dryRun: RunSummary
+            /// diskutil lists it.
+            var isListed = true
+        }
+
+        /// What an import was started with.
+        struct Import: Hashable, Sendable {
+            var card: String
+            var destination: String
+            var day: String?
+        }
+
+        /// What waits for the test to let it through.
+        private struct Gate {
+            private(set) var isClosed = false
+            private var waiting: [CheckedContinuation<Void, Never>] = []
+
+            mutating func close() { isClosed = true }
+            mutating func wait(_ continuation: CheckedContinuation<Void, Never>) { waiting.append(continuation) }
+            mutating func openToTheFirst() { waiting.removeFirst().resume() }
+            mutating func open() {
+                isClosed = false
+                waiting.forEach { $0.resume() }
+                waiting = []
+            }
         }
 
         private var volumes: [Volume]
         /// How each import ends: its summary, or nil for exit 2.
         private let importEnd: RunSummary?
         private(set) var reports = 0
+        private(set) var imports: [Import] = []
+        /// What was asked of the disks, in order: "unmount disk5s1".
+        private(set) var diskRequests: [String] = []
+        private var diskGate = Gate()
+        private var importGate = Gate()
+        private var reportGate = Gate()
+        private var refusal: String?
 
         init(_ volumes: [Volume], importEnd: RunSummary? = nil) {
             self.volumes = volumes
@@ -31,6 +63,35 @@ final class BarStoreGlyphTests: XCTestCase {
 
         func attach(_ volume: Volume) {
             volumes.append(volume)
+        }
+
+        /// From now on macOS takes its time: nothing asked of a disk is done
+        /// or answered before `releaseDisks`.
+        func holdDisks() { diskGate.close() }
+
+        /// - Parameter refusal: what diskutil says when the answer is no.
+        func releaseDisks(refusal: String? = nil) {
+            self.refusal = refusal
+            diskGate.open()
+        }
+
+        /// The answer to what was asked first; the rest still waits.
+        func refuseTheFirst(_ refusal: String) {
+            self.refusal = refusal
+            diskGate.openToTheFirst()
+        }
+
+        /// From now on an import runs until `releaseImports`.
+        func holdImports() { importGate.close() }
+        func releaseImports() { importGate.open() }
+
+        func holdReports() { reportGate.close() }
+        func releaseReports() { reportGate.open() }
+
+        /// What macOS or Finder does to a volume without being asked by the app.
+        func change(_ target: String, _ body: @Sendable (inout Volume) -> Void) {
+            guard let i = index(target) else { return }
+            body(&volumes[i])
         }
 
         func listCards() async throws -> [CardInfo] {
@@ -43,44 +104,54 @@ final class BarStoreGlyphTests: XCTestCase {
 
         func report(for card: CardInfo, destination: URL, deep: Bool) async throws -> RunSummary {
             reports += 1
+            if reportGate.isClosed { await withCheckedContinuation { reportGate.wait($0) } }
             guard let volume = volumes.first(where: { $0.device.mountPoint == card.path }) else {
                 throw EngineError.cli(status: 2, message: "not a readable folder: \(card.path)")
             }
             return volume.dryRun
         }
 
-        nonisolated func importCard(
-            _ card: CardInfo, destination: URL, options: ImportOptions
-        ) -> AsyncThrowingStream<ImportEvent, Error> {
-            AsyncThrowingStream { continuation in
-                Task {
-                    if let summary = self.importEnd {
-                        continuation.yield(.finished(summary))
-                        continuation.finish()
-                    } else {
-                        continuation.finish(throwing: EngineError.cli(status: 2, message: "Not enough space on the destination."))
-                    }
+        nonisolated func importCard(_ card: CardInfo, destination: URL, options: ImportOptions) -> ImportRun {
+            ImportRun { report in
+                await self.run(Import(card: card.path, destination: destination.path, day: options.day))
+                guard let summary = self.importEnd else {
+                    throw EngineError.cli(status: 2, message: "Not enough space on the destination.")
                 }
+                report(.finished(summary))
             }
         }
 
+        private func run(_ started: Import) async {
+            imports.append(started)
+            if importGate.isClosed { await withCheckedContinuation { importGate.wait($0) } }
+        }
+
         func removableVolumes() async throws -> [RemovableDevice] {
-            volumes.map(\.device)
+            volumes.filter(\.isListed).map(\.device)
         }
 
         func mount(_ target: String) async throws {
+            try await ask("mount", target)
             guard let i = index(target) else { throw EngineError.diskutil("no disk \(target)") }
             volumes[i].device.mountPoint = "/Volumes/\(volumes[i].device.name)"
         }
 
         func unmount(_ target: String) async throws {
+            try await ask("unmount", target)
             guard let i = index(target) else { throw EngineError.diskutil("no disk \(target)") }
             volumes[i].device.mountPoint = nil
         }
 
         func eject(_ target: String) async throws {
+            try await ask("eject", target)
             guard let i = index(target) else { throw EngineError.diskutil("no disk \(target)") }
             volumes.remove(at: i)
+        }
+
+        private func ask(_ what: String, _ target: String) async throws {
+            diskRequests.append("\(what) \(target)")
+            if diskGate.isClosed { await withCheckedContinuation { diskGate.wait($0) } }
+            if let refusal { throw EngineError.diskutil(refusal) }
         }
 
         private func index(_ target: String) -> Int? {

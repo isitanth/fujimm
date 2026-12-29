@@ -95,7 +95,7 @@ STEPS
 1. Build and test, one build at a time.
    - Root: `swift build -c release && swift test` (60 tests).
    - App: `swift build`, `swift build -c release`, `swift test`: 17 tests in
-     GlassMenuKitTests, 232 in FujimmBarTests.
+     GlassMenuKitTests, 262 in FujimmBarTests.
    - Fix the code, not the test, unless the test states something the new
      design changed on purpose; then say which and why. List the warnings that
      are new since main.

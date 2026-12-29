@@ -90,6 +90,9 @@ After any UI change in `App/`, render the snapshots and look at them.
   - A tile moves when the refreshed state says so, never when a button is
     pressed: `BarStore.pending` and `problems` are what the panel shows in
     between.
+  - No copy starts while a volume it needs is leaving, and none leaves while it
+    runs. One rule, `BarStore.isCut`: the views read it through `canBackUp`,
+    `canStartImport` and `isBusy`; `startImport` and `perform` obey it.
   - The app never re-implements import policy: it calls the binary and shows
     the answer. Anything the app needs from the CLI becomes a flag plus JSON,
     with tests, in the CLI first.

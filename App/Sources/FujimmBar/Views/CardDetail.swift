@@ -101,7 +101,7 @@ struct CardDetail: View {
     }
 
     private var caption: String? {
-        // A button that cannot be pressed says why.
+        // Nowhere to back up to: "Back up" cannot be pressed, and this says why.
         if card.state.canImport && store.destinationInfo == nil { return DestinationInfo.missing(store.destination) }
         return card.caption(BackupPlace(store.destination))
     }
