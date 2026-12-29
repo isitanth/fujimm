@@ -30,8 +30,8 @@ final class ZoneBoardGlassTests: XCTestCase {
             turn(for: 0.1)
             try assertTheGlassIsBehindEverything(in: window)
         }
-        // Gliding, it has been in many places. On GitHub's Macs it is where it
-        // goes at once.
+        // Gliding, it has been in many places. Where no animation plays, it is
+        // where it goes at once.
         try XCTSkipUnless(rows.places.count > 2, "Nothing travelled here: there is no trip to look at.")
     }
 
@@ -67,12 +67,15 @@ final class ZoneBoardGlassTests: XCTestCase {
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: {
                         if row.id == 1 { rows.places.insert($0) }
                     }
+                    // Without it, a Mac that asks for less motion, as GitHub's do,
+                    // tells of the last place only, though the item glides.
+                    .geometryGroup()
             } placeholder: { _ in
                 Text("Nothing here")
             }
             .glassMenuTheme(theme)
             .environment(\.isPanelOpen, true)
-            // Nothing travels on a Mac that asks for less motion.
+            // Asked for less motion, the board moves nothing.
             .environment(\._accessibilityReduceMotion, false)
             .padding(24)
         }
