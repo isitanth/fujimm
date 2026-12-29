@@ -10,7 +10,8 @@
 | `source/` | `build_icon.py` and `build_wordmark.py` write the two above (Python standard library only) |
 | `identity-sheet.png` | Before and after, at every size that matters |
 
-The exploration that led here is in `design/icon`.
+The exploration that led here is in `design/icon`, which is not in the published
+repository.
 
 ## The icon
 

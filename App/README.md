@@ -85,6 +85,7 @@ Sources/FujimmBar/
 │   ├── Events.swift         what is worth a notification: insertions, how an import ended
 │   └── KnownVolumes.swift   what a volume was the last time it was mounted
 ├── Glyph/                   the animated menu bar glyph
+├── Tuning/                  --tune: the panel's motion and glass on sliders
 └── Views/
     ├── FujimmPanel.swift    the panel: two zones, their headers, the commands
     ├── DeviceTile.swift     one volume: its row, its action, its menu

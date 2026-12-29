@@ -1,5 +1,106 @@
 # Changelog
 
+## 1.3.0
+
+The menu bar app is called **Fujimm** now. It has an icon and a new panel, and
+it needs **macOS 27**. The CLI's JSON says more, and gives the right speed for an
+import that resumes. Nothing else changes there: `schemaVersion` stays `1`, and
+it still runs on macOS 13.
+
+### Coming from FujimmBar 1.2.0
+
+Quit FujimmBar and delete `/Applications/FujimmBar.app` before you open Fujimm:
+the two share one identifier, and macOS could open one for the other. The backup
+folder and the settings are kept. If you use **Open at login**, turn it off and on
+again in the settings. macOS may ask again for access to removable volumes: the
+permission is tied to one build.
+
+On macOS 14 to 26, stay on 1.2.0, the release tagged `v1.1.2`.
+
+### The panel
+
+- **Two halves.** The volumes that are mounted are above, the others below, each
+  with its button, **Unmount** or **Mount**. A volume goes to the other half
+  once macOS has done it, not when the button is pressed. When macOS refuses,
+  it stays where it is and says why: "Not unmounted: in use by Photos".
+- **A mounted card unfolds**: how much of it is saved, what is left to copy,
+  **Back up**, and its days, unless three cards or more are mounted.
+- **Eject** has its button on the volumes below, and is in a right click on any
+  volume. In 1.2.0 every volume had the button.
+- The backup folder, the settings and Quit are behind the **…** button, with the
+  same shortcuts. The space left for the backup shows when the backup is on an
+  external disk.
+- While a card is copied, the file count, the speed and the time left are about
+  the files to copy. 1.2.0 counted the ones already saved too.
+- It is Liquid Glass, and follows the system, light or dark.
+- **The menu bar shows an SD card** that says where things stand: no card, not
+  mounted, being checked, to back up, copying and how far, copied, incomplete,
+  error.
+
+### Is this card safe to format?
+
+- **A card whose DCIM folder holds files fujimm does not copy no longer reads
+  "Backed up".** It says how many are left out and of which types, the
+  percentage counts them, and Eject asks first. 1.2.0 showed a tick and ejected
+  without a word.
+- **File names alone no longer tick a day.** Photographs from another camera, or
+  from yours once its numbering has started again, can have the names of others
+  from the same day. fujimm copies them beside those, but 1.2.0 showed the day as
+  backed up before it had.
+- **A card that cannot be read no longer ends in "Import finished".** When
+  fujimm could not open the folder that holds the photographs, 1.2.0 said there
+  was nothing new to copy.
+- Eject also asks about a card that is not mounted, from what its last check
+  said.
+- With the backup disk unmounted, a card keeps what was last known of it, and
+  Back up is off. In 1.2.0 every card then read "Not backed up".
+- **A card is never taken for the one before it.** Every card a Fujifilm camera
+  formats is called "Untitled". One swapped for another while the Mac slept
+  could show what was known of the first, "Backed up" included, until it had
+  been checked.
+
+### A copy and its volumes wait for each other
+
+- No copy starts from a card, or onto a backup disk, that is being unmounted or
+  ejected.
+- The panel unmounts and ejects neither while a copy runs. After **Stop**, that
+  lasts until `fujimm` has finished; 1.2.0 stopped following it at once.
+
+### CLI
+
+- The `nothing-to-import` document of `--json` also carries `unreadable` and
+  `unknownExtensions`, with the meaning they have in the summary. A card that
+  holds only files fujimm does not copy looked the same as an empty one.
+- The summary also carries `renamedBytes`, the size of the files in `renamed`. In
+  a dry run they are in neither `bytes` nor `plannedBytes`, although they would
+  be copied.
+- Each line of `--progress ndjson` also carries `skipped` and `bytesSkipped`:
+  the files passed over so far because the destination has them, and their
+  bytes. `index` and `bytesDone` count them, as before.
+- `rate` and `eta` no longer count those files. An import that resumed started at
+  several GB/s, with next to nothing left to wait for.
+
+### Known limits in 1.3.0
+
+- The new panel has been checked on demo data only. Copying, stopping and
+  resuming, mounting, unmounting and ejecting have not been clicked through it
+  with a card yet. The copying itself is the CLI's, and has not changed since
+  1.2.0.
+- Only the card's DCIM folder is looked at. What another camera wrote elsewhere,
+  in PRIVATE for instance, is not copied, not counted and not asked about: look
+  before you format such a card.
+- The check for free space counts the whole card, files already saved included.
+  On a disk that is nearly full, an import that was stopped can be refused
+  although the rest would fit. Back up one day at a time instead.
+- Quitting Fujimm during a copy stops the copy and leaves a hidden
+  `.fujimm-….part` file in the folder it was writing to, which can be deleted.
+  The next **Back up** goes on from the last complete file. Press **Stop**
+  before quitting and nothing is left.
+- **Deep Check** can start while the card or the backup disk is on its way out,
+  and cannot be stopped. What it finds shows only until the next ordinary check,
+  and opening the panel starts one. To save a good copy beside a damaged one,
+  turn on **Verify every copy** in the settings before **Back up**.
+
 ## 1.2.0
 
 Two additions to `--json`, for programs that drive fujimm — the menu bar app

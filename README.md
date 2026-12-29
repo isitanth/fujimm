@@ -85,9 +85,10 @@ and copies nothing.
 ## Install
 
 Each [release](https://github.com/isitanth/fujimm/releases) carries the CLI
-for Apple silicon (`fujimm-<v>-macos-arm64.tar.gz`) and, from 1.2.0, the menu
-bar app (`Fujimm-<v>-macos-arm64.dmg`), each with its SHA-256. Or build
-from source:
+for Apple silicon (`fujimm-<v>-macos-arm64.tar.gz`) and the menu bar app
+(`Fujimm-<v>-macos-arm64.dmg`, for macOS 27), each with its SHA-256. On macOS 14
+to 26, take `FujimmBar-1.2.0-macos-arm64.dmg` from the release tagged `v1.1.2`.
+Or build from source:
 
 ```bash
 git clone https://github.com/isitanth/fujimm.git
@@ -97,7 +98,7 @@ cd fujimm
 
 Builds a release binary and puts it on your `PATH`. macOS 13+, Swift 5.9+, no
 dependencies — `swift build` works offline and links only against system
-frameworks. `scripts/fresh.sh` (Swift 6.2+) removes every earlier build, tests
+frameworks. `scripts/fresh.sh` (Xcode 27) removes every earlier build, tests
 both packages and produces the release files in `dist/`; see
 [docs/releasing.md](docs/releasing.md).
 
@@ -137,8 +138,9 @@ Everything else follows from that:
 - Each file is streamed to a temporary `.part` **in the destination** and renamed
   into place only once complete, so an interrupted run never leaves a truncated
   file wearing a real name. Ctrl-C is safe; re-run to resume.
-- Already-imported files are detected by size — by SHA-256 under `--verify` — and
-  skipped, so re-running costs nothing.
+- Already-imported files are detected by size, date and a checksum of their first
+  and last 64 KB — by the SHA-256 of the whole file under `--verify` — and
+  skipped, so re-running costs next to nothing.
 - An existing destination file is never clobbered. Same name, different bytes
   means the new copy lands beside it as `DSCF6803-1.RAF`. `--overwrite` opts out.
 - The camera's timestamps are carried onto the copies, so the sorted tree still
@@ -208,9 +210,11 @@ it calls `fujimm` and shows the answer.
 
 Its panel has two halves: the volumes that are mounted above, the ones that are
 not below. **Unmount** and **Mount** send a volume from one to the other.
-**Eject** is offered below, and in a right click everywhere; it asks first
-when the card holds anything the backup does not, files of a type `fujimm`
-does not copy included.
+**Eject** is offered below, and in a right click everywhere. It asks first when,
+at its last check, the card's DCIM folder held anything the backup does not,
+files of a type `fujimm` does not copy included. A card that has not been
+mounted since the app started has not been checked, and is ejected without a
+question.
 
 Download the DMG from the latest release, open it and drag Fujimm to
 Applications (then see "signed ad hoc" below), or build it:

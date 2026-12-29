@@ -16,27 +16,25 @@ The CLI stays the product. The app makes it usable without a terminal:
 - **Stay in step with the terminal**: every action is a fujimm invocation, so
   anything the panel does can be done (and scripted) with the CLI.
 
-## Status: 26 December 2026
+## Status: 29 December 2026
 
-**The two-zone panel compiles and opens on a Mac, and has not been tested on
-one.** It was written away from one: its logic ran under the Swift 6.4.2
-compiler on Linux, with the views type-checked against stand-ins for SwiftUI and
-AppKit. On 26 December Xcode built it on macOS 27.3.1 and it ran there for a
-couple of minutes, with what the author saw still to be written down. What is
-left is in `docs/claude-code/liquid-glass-finish.md`.
+**1.3.0 is built and tested on a Mac, on demo data. It has not been used with a
+card in the reader, and most of it has not been looked at on the real glass.**
+What is left is steps 3, 4 and 6 of `docs/claude-code/liquid-glass-finish.md`.
 
 | | |
 |---|---|
-| Ran, on a Mac | The `FujimmBar` target in Debug, with `--tune`. Nothing else: no test, no release build, no snapshot, no bundle. |
-| Ran, on Linux | `GlassMenuKitTests` (geometry of the zones, place and height of the window, what a press lands on), 184 of the 232 `FujimmBarTests` (all but `DiskWatcherTests`, `GlyphLibraryTests` and `LoginItemTests`, which need a Mac), and the CLI's whole suite (60 tests, with its EXIF and QuickTime readers left out). |
-| To run on a Mac | `swift build` and `swift test` in both packages; `--snapshot` and `--window-snapshot`, and look at them. |
-| To look at | The real glass, light and dark, over a bright wallpaper. A tile travelling between the zones, and three in a row. The panel closing on a second press, on a press on another item, on another app, on Escape. The item lit exactly as long as the panel is open. The icon, compiled by `actool`. |
+| Ran, on a Mac | On 28 and 29 December, macOS 27.3.1 and Xcode 27.3: both packages in debug and in release, without a warning; every test (62 for the CLI, 17 for the kit, 286 for the app, one of them skipped on purpose); and `scripts/fresh.sh` down to the DMG, with the icon compiled by `actool`. The bundle has not been installed. |
+| Looked at | `--snapshot` and `--window-snapshot`, light and dark, on simulated glass: no card, a card backed up, in part, being copied, on its way out, with files left out, two cards, a volume in use, nothing mounted. Not drawn by either: a card that cannot be checked, an empty one, one being checked for the first time, the backup disk missing. `GlassMenuDemo` has not been looked at. |
+| Seen by the author | `--tune` on the real glass, for a couple of minutes on 26 December. What was seen is still to be written down. |
+| To look at | The real glass, light and dark, over a bright wallpaper. A tile travelling between the zones, and three in a row. The panel closing on a second press, on a press on another item, on another app, on Escape. The item lit exactly as long as the panel is open. The glyph in a real menu bar. |
+| To do with a card | Everything the panel asks of a real volume: an import, Stop and resume, mount, unmount, eject, and a refusal with its reason. The copying itself is the CLI's, unchanged since 1.2.0 did it with a card (below). |
 
 ### 1.2.0, 11 December 2026
 
 | | |
 |---|---|
-| CLI | **1.2.0** on `feature/menubar-bundle` (PR #5, not in `main`): `byDay` and `--progress ndjson`, 59 tests. Not tagged; 1.1.1 is still the released version. |
+| CLI | **1.2.0**: `byDay` and `--progress ndjson`, 59 tests. Released on 11 December 2026 (PR #6), under the tag `v1.1.2`: there is no `v1.2.0`. |
 | App | Phase 2 done: the bundle, install and DMG, the login item, DiskArbitration in place of the poll, notifications. The live test through the panel ran on 11 December and left the gaps listed below, which the author accepted for 1.2.0 the same day. Item 7 (automatic import, French) was dropped. `FujimmBarTests`: 98 tests. |
 | CI | Both jobs, the CLI and the app, run on every push of `feature/menubar-bundle`. |
 
@@ -230,13 +228,16 @@ re-inserting the card. The panel offers both: Unmount on what is mounted, Eject
 on what is not, and Eject in a right click everywhere.
 
 **5. "Backed up" means what fujimm's skip rule means.**
-A file counts as backed up when a file of the same size sits at the path
-fujimm would write (or the same SHA-256 under `--verify`). Consequences
+A file counts as backed up when a file of the same size and date (within the 2
+seconds exFAT rounds to), with the same first and last 64 KB, sits at the path
+fujimm would write (or one with the same SHA-256 under `--verify`). Consequences
 worth knowing:
 - files moved or renamed inside the backup folder, or imported with another
   `--dest`, `--date-format` or `--flat`, read as *not* backed up;
-- the normal check is fast (sizes only); **Deep check** adds `--verify` and
-  reads the whole card, so it takes minutes on a full card.
+- the normal check is fast (128 KB of each file); **Deep check** adds `--verify`
+  and reads the whole card, so it takes minutes on a full card;
+- only the card's DCIM folder is looked at. What another camera wrote elsewhere,
+  in PRIVATE for instance, is not counted.
 
 **6. Ejecting a card that is not fully backed up asks first.**
 Same reasoning as the CLI's eject gate: eject is the step right before
@@ -370,7 +371,7 @@ with a frozen progress bar. `swift run FujimmBar --probe --live` prints each
 day's state, which is the quickest way to see whether the fujimm it found is
 new enough: against 1.1.1 every day reads "Not checked".
 
-### Added after 1.2.0 (additive: schemaVersion stays 1)
+### Added in 1.3.0 (additive: schemaVersion stays 1)
 
 `nothing-to-import` also carries `unreadable` and `unknownExtensions`, with the
 meaning they have in the summary. A card that holds only files fujimm does not
@@ -562,13 +563,12 @@ covered by `GlassMenuKitTests` and `FujimmBarTests`.
 ## Menu bar glyph (15 December 2026)
 
 The status item shows an animated portrait SD card instead of the SF Symbol
-it showed until 1.2.0. The brief is
-[`design/icon/carte-v2/brief/states.md`](../design/icon/carte-v2/brief/states.md),
-the rules are MR9 to MR20 of
-[`research/motion.md`](../design/icon/carte-v2/research/motion.md), and the
-drawing is the `2-native` mockup. Not yet seen in a real menu bar: the probe
-of motion.md's blocker B2 (energy, the highlighted look, the clock during
-menu tracking) waits for the author.
+it showed until 1.2.0. The brief is `design/icon/carte-v2/brief/states.md`, the
+rules are MR9 to MR20 of `design/icon/carte-v2/research/motion.md`, and the
+drawing is the `2-native` mockup. `design/icon`, where the icon and the glyph
+were worked out, is not in the published repository. Not yet seen in a real
+menu bar: the probe of motion.md's blocker B2 (energy, the highlighted look, the
+clock during menu tracking) waits for the author.
 
 ### Where the frames come from
 
@@ -842,8 +842,8 @@ Weather replica, FujimmBar on demo data, live list and status, snapshots.
 
 **Phase 1: CLI, release 1.2.0.** Done, on `feature/cli-progress`: `byDay`,
 `--progress ndjson`, 24 new tests in `Tests/fujimmTests`, `--help`, the
-README's "Machine-readable output" section and the CHANGELOG entry. Not
-tagged — cutting the release is the author's.
+README's "Machine-readable output" section and the CHANGELOG entry. Released
+on 11 December 2026, with phase 2.
 
 **Phase 2: a real app, and shipped.** One build, not four: decision 7 dropped
 notarization, which was the only part that needed anything the author does not
@@ -888,8 +888,8 @@ the ship line marked:
    and the catalog means moving the strings already gathered in
    `Presentation.swift`. 1.2.0 ships in English, with no automatic import.
 
-**After 1.2.0: the two-zone panel, macOS 27 and the icon.** Written on 25
-December 2026; what is left is in "Status". The icon is
+**Release 1.3.0: the two-zone panel, macOS 27, the icon and the name.** Written
+from 25 to 29 December 2026; what is left is in "Status". The icon is
 `App/Resources/AppIcon.icon`, compiled by `bundle-app.sh` with `actool`; its
 drawing, the wordmark and the lockups are in [`design/identity`](../design/identity).
 CI builds and tests `App/` on an `xcode-27` runner.
@@ -917,8 +917,8 @@ CI builds and tests `App/` on an `xcode-27` runner.
    English only (phase 2, item 7, dropped).*
 5. **Name:** Fujimm (28 December), in Finder, in System Settings and in its
    notifications. FujimmBar, the working name, stays in the code, in the bundle
-   identifier, which keeps the user's settings and permissions, and as the
-   executable: `Fujimm` beside `fujimm` would be one file on a Mac's disk.
+   identifier, which keeps the user's settings, and as the executable: `Fujimm`
+   beside `fujimm` would be one file on a Mac's disk.
 6. **`byDay` carries no `copied` or `failed`** (1.2.0). The panel asks "is
    this day safe?", and it asks that of a dry run; every key added to a
    contract is one that can never be removed. A real run's outcome is in the
@@ -932,7 +932,7 @@ CI builds and tests `App/` on an `xcode-27` runner.
    with automatic import and the French localisation explicitly droppable, so
    a long session still ends in something installable.
 
-On 25 December 2026, for the version after 1.2.0:
+On 25 December 2026, for 1.3.0:
 
 10. **Two zones, mounted above and not mounted below**, and volumes that travel
     between them, whatever kind they are.

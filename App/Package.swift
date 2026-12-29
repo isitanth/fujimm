@@ -6,7 +6,7 @@ import PackageDescription
 // no SwiftUI, no newer toolchain, no newer macOS. Nesting the app here keeps
 // that promise; the root Package.swift does not know this one exists.
 //
-// macOS 27 and nothing older (docs/menubar-app.md, decision 10). The panel is
+// macOS 27 and nothing older (docs/menubar-app.md, decision 8). The panel is
 // opened and closed by the status item's expanded interface session, an API
 // of that release, and one minimum means one code path: no compiler checks,
 // no second look to keep and test.

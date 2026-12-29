@@ -146,8 +146,9 @@ The file is a reminder with teeth, not a sandbox.
 - `docs/claude-code/github-release.md`: superseded on 11 December 2026. The
   author chose a local build instead of a tag-triggered workflow:
   `scripts/fresh.sh` and the steps in `docs/releasing.md`.
-- `docs/claude-code/liquid-glass-finish.md`: the current brief. Test the
-  two-zone panel on a Mac, settle its motion on the real glass, and get
-  `feature/liquid-glass` ready to release.
+- `docs/claude-code/liquid-glass-finish.md`: the current brief, half done.
+  Built, tested and packaged as 1.3.0 on 29 December 2026. Steps 3, 4 and 6
+  are still to do with the author: the real glass, opening and closing the
+  panel, and a real card.
 - `docs/claude-code/glassmenukit-integration.md`: reuse the panel kit in
   another project.
