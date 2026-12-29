@@ -57,7 +57,10 @@ fonts are in `GlassMenuTheme`, durations and springs in `PanelMotion`
 `PanelSnapshot` renders any panel to PNG without a window. Real glass and
 materials do not render there: put the panel in a `GlassPreviewStage` with
 `background: .simulatedGlass` to get the wallpaper blurred and tinted behind
-it, an approximation good enough to judge the look.
+it. That is enough to judge the layout, the words and the colours, not what the
+real glass does to them: content drawn under the glass looks right in every
+picture. After a change to what lies on what, look at the real panel too
+(`GLASSMENU_OPEN_PANEL=1`).
 
 To use the kit in another project, see
 [`docs/claude-code/glassmenukit-integration.md`](../docs/claude-code/glassmenukit-integration.md).
@@ -109,10 +112,13 @@ login item and the notifications are logged at `.notice`:
 ```
 
 `Tests/GlassMenuKitTests` holds the kit's arithmetic: where zones, tiles and the
-window go, and what a press on the screen lands on. `Tests/FujimmBarTests` holds
+window go, and what a press on the screen lands on. It also holds the two things
+that only views can show: that nothing is drawn under the glass, read from the
+layers of a window kept off every screen, and that the panel hangs from its top
+edge. `Tests/FujimmBarTests` holds
 the app's logic: decoding the CLI's JSON, the panel's states and words, the
 store's moves and failures against a world that answers at once or when it is
 told to, the login switch for every SMAppService status, the DiskArbitration
 description and the debouncer, the insertion rule, which event produces which
 notification, and Stop down to the process, with a script in fujimm's place. No
-window, no card, no fujimm, and never the notification center.
+window there, no card, no fujimm, and never the notification center.

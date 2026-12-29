@@ -176,10 +176,10 @@ where Item: Identifiable & Equatable, Zone: Hashable, Header: View, Tile: View, 
 }
 
 /// One item on the board. At rest it has no surface of its own: it lies on
-/// its zone's glass. On its way it is a drop of the same glass, with a
-/// frosted face so that what it crosses never shows through its text. The
-/// face is here; the drop is in the layer behind the board, with the rest of
-/// the glass.
+/// its zone's glass. On its way it is a drop of the same glass with a frosted
+/// face, which keeps what it crosses from showing through its text once it
+/// has formed. The face is here; the drop is in the layer behind the board,
+/// with the rest of the glass.
 private struct ZoneTile<Content: View>: View {
     let isTravelling: Bool
     let shape: RoundedRectangle

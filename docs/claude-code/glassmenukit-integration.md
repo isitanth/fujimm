@@ -96,7 +96,9 @@ How to proceed:
 6. Add a --snapshot <dir> launch flag that renders each state with
    PanelSnapshot on a SnapshotBackdrop using background .flat(...) (glass
    does not render in ImageRenderer), and #Preview blocks for each state.
-   Render, look at the PNGs, fix, repeat.
+   Render, look at the PNGs, fix, repeat. Then open the real panel
+   (GLASSMENU_OPEN_PANEL=1) and look at it: the PNGs say nothing of what the
+   real glass covers.
 7. Theme tweaks go through GlassMenuTheme (.glassMenuTheme(_:)), its motion
    included (theme.motion), not by editing component files.
 
