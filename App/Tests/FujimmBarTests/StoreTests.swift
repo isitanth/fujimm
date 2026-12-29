@@ -132,6 +132,32 @@ final class StoreTests: XCTestCase {
 
     // MARK: Backing up
 
+    /// Between the end of a copy and what the check that follows says, the
+    /// card is not back to what it was before the copy.
+    func testThePercentageStaysWhereTheCopyGotUntilTheCardIsChecked() async {
+        let world = FakeWorld()
+        let store = store(world)
+        await store.refresh(.launch)
+        await world.holdReports()
+        await world.report(copied: 72)
+
+        store.startImport(store.cards[0].id)
+        await until("the copy has ended") { store.cards[0].state == .checking }
+        XCTAssertEqual(store.cards[0].savedPercent, 70)
+        XCTAssertNotNil(EjectQuestion(tile(store)!), "nothing is known for sure before the check")
+
+        // fujimm is believed, whatever the copy seemed to have done.
+        await until("the check has started") { await world.waitingReports == 1 }
+        await world.releaseReports()
+        await until("checked") { store.cards[0].state != .checking }
+        XCTAssertEqual(store.cards[0].savedPercent, 41)
+
+        store.deepCheck(store.cards[0].id)
+        XCTAssertEqual(store.cards[0].state, .checking)
+        XCTAssertEqual(store.cards[0].savedPercent, 41, "the copy is history by now")
+        await until("checked again") { store.cards[0].state != .checking }
+    }
+
     func testACardCanBeMountedInOrderToBeBackedUp() async {
         let world = FakeWorld()
         let store = store(world)
@@ -151,8 +177,8 @@ final class StoreTests: XCTestCase {
         await store.refresh(.launch)
         XCTAssertTrue(store.canBackUp(store.cards[0]))
 
-        store.destination = URL(fileURLWithPath: "/Volumes/Not Here \(UUID().uuidString)/Fujifilm")
-        await store.refresh(.settings)
+        store.readDestination = { _ in nil }
+        await store.refresh(.workspace)
         XCTAssertNil(store.destinationInfo)
         XCTAssertEqual(store.cards[0].savedPercent, 41)
         XCTAssertFalse(store.canBackUp(store.cards[0]))
@@ -214,8 +240,19 @@ private actor FakeWorld: FujimmEngine, DiskControlling {
     private var failure: String?
     private var isHolding = false
     private var held: [CheckedContinuation<Void, Never>] = []
+    private var progress: ImportProgress?
 
     var waitingReports: Int { held.count }
+
+    /// How far an import says it got: this many of the 144 files to copy, with
+    /// the 101 the backup has still ahead of it, videos most of them.
+    func report(copied: Int) {
+        progress = ImportProgress(
+            index: copied, total: 245, file: "a.RAF",
+            bytesDone: 13_000_000_000 * Int64(copied) / 144, bytesTotal: 60_000_000_000,
+            bytesPerSecond: 1, eta: nil
+        )
+    }
 
     func set(mounted: Bool, listed: Bool) {
         isMounted = mounted
@@ -256,6 +293,7 @@ private actor FakeWorld: FujimmEngine, DiskControlling {
     nonisolated func importCard(_ card: CardInfo, destination: URL, options: ImportOptions) -> ImportRun {
         ImportRun { report in
             try await self.importOnce()
+            if let progress = await self.progress { report(.progress(progress)) }
             report(.finished(RunSummary(status: "ok")))
         }
     }

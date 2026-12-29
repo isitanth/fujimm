@@ -569,6 +569,11 @@ final class CopyAndVolumesTests: XCTestCase {
         let imports = await world.imports
         XCTAssertEqual(imports.map(\.destination), [mountPoint.appendingPathComponent("Fujifilm").path])
         XCTAssertFalse(store.isBusy(try tile(store, backupDisk), for: .unmount))
+
+        // Where it went is not where the backup is now, and the stick is away.
+        await until("the refresh that follows") { store.cards.first?.state != .checking }
+        XCTAssertEqual(try item(store).state, .failed("Stick is not mounted"))
+        XCTAssertNil(try item(store).figures)
     }
 
     /// The disk itself can be the backup folder, days at its top level.

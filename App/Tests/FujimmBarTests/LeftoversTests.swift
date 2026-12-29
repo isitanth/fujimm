@@ -83,22 +83,62 @@ final class LeftoversTests: XCTestCase {
         XCTAssertEqual(card(summary(saved: 245, unreadable: 1)).savedPercent, 99)
     }
 
+    /// Only the check that follows says 100.
     func testAnImportCarriesThePercentageOnFromWhereTheCardWas() {
         var item = card(summary(saved: 101, planned: 144))
-        func at(_ done: Int64) -> Int? {
-            item.state = .importing(ImportProgress(
-                index: 1, total: 144, file: "a.RAF", bytesDone: done, bytesTotal: 100, bytesPerSecond: 0, eta: nil
-            ))
+        func at(_ copied: Int, of total: Int = 144) -> Int? {
+            item.state = .importing(progress(copied: copied, of: total))
             return item.savedPercent
         }
         item.state = .importing(.starting)
         XCTAssertEqual(item.savedPercent, 41)
         XCTAssertEqual(at(0), 41)
-        XCTAssertEqual(at(50), 70)
-        XCTAssertEqual(at(100), 100)
+        XCTAssertEqual(at(72), 70)
+        XCTAssertEqual(at(144), 99)
+        XCTAssertEqual(at(10, of: 10), 45, "one day, and the rest of the card waits")
 
         item.figures?.leftovers = Leftovers(extensions: ["CR3": 3])
-        XCTAssertEqual(at(100), 98)
+        XCTAssertEqual(at(144), 98)
+    }
+
+    /// The last day saved first, then the card: the 101 files the backup has
+    /// come last, and fujimm takes them for files to copy until it is there.
+    func testTheLastCheckSaysHowMuchThereIsToCopy() {
+        let figures = card(summary(saved: 101, planned: 144)).figures!
+        func at(_ copied: Int, skipped: Int = 0) -> ImportProgress {
+            progress(copied: copied, of: 245 - skipped).limited(to: figures)
+        }
+        XCTAssertEqual(at(0).statusLine, "1 of 144 · a.RAF · 90 MB/s")
+        XCTAssertEqual(at(72).fraction, 0.5)
+        XCTAssertEqual(at(72).eta, 72)
+        XCTAssertEqual(at(144).statusLine, "144 of 144 · a.RAF · 90 MB/s")
+        XCTAssertEqual(at(144).fraction, 1)
+        XCTAssertEqual(at(144).eta, 0)
+        XCTAssertEqual(at(144, skipped: 100), at(144), "nothing changes while it passes over them")
+
+        // One day has less to copy than the card.
+        let day = progress(copied: 4, of: 10)
+        XCTAssertEqual(day.limited(to: figures), day)
+        // The backup was emptied after the check: fujimm knows better.
+        XCTAssertEqual(at(146), progress(copied: 146, of: 245))
+    }
+
+    /// Files to copy beside others of the same name are to copy, in bytes too.
+    func testFilesThatOnlyClashByNameAreToCopy() {
+        var report = summary(saved: 0, planned: 1)
+        report.renamed = 5
+        report.renamedBytes = 450_000_000
+        XCTAssertEqual(BackupState(report: report), .notBackedUp(files: 6, bytes: 540_000_000))
+    }
+
+    /// As fujimm says it when `total` files are left to copy: 90 MB each, one a
+    /// second.
+    private func progress(copied: Int, of total: Int) -> ImportProgress {
+        ImportProgress(
+            index: min(copied + 1, total), total: total, file: "2026-08-05/Photos/a.RAF",
+            bytesDone: Int64(copied) * 90_000_000, bytesTotal: Int64(total) * 90_000_000,
+            bytesPerSecond: 90_000_000, eta: Double(total - copied)
+        )
     }
 
     // MARK: The words

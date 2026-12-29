@@ -42,7 +42,7 @@ final class StopTests: XCTestCase {
             [ "$1" = --help ] && exit
             wait_for() { i=0; until [ -e "$1" ] || [ $i -ge 1000 ]; do sleep 0.02; i=$((i + 1)); done; }
             trap 'wait_for leave; touch gone; exit 130' INT
-            echo '{"event":"progress","index":1,"total":2,"file":"a.RAF","bytesDone":1,"bytesTotal":2}'
+            echo '{"event":"progress","index":1,"total":2,"skipped":0,"file":"a.RAF","bytesDone":1,"bytesTotal":2,"bytesSkipped":0}'
             wait_for stop
             """)
         let copying = expectation(description: "the copy runs"), stopped = expectation(description: "the events end")

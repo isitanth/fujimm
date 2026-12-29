@@ -22,7 +22,9 @@ enum BarEvent: Hashable, Sendable {
 enum ImportOutcome: Hashable, Sendable {
     /// Exit 0: everything accounted for.
     case finished(RunSummary)
-    /// Exit 3: finished, but files failed or folders could not be read.
+    /// Exit 3: finished, but files failed or folders could not be read. Also
+    /// exit 0 with nothing to import and a folder that could not be read: what
+    /// it holds is not in the backup.
     case incomplete(RunSummary)
     /// Exit 2, or anything else that kept the run from finishing.
     case failed(String)
@@ -42,7 +44,7 @@ enum ImportOutcome: Hashable, Sendable {
         case "interrupted"?:
             self = stopRequested ? .stopped : .interrupted
         case .some:
-            self = .finished(summary!)
+            self = (summary!.unreadable ?? []).isEmpty ? .finished(summary!) : .incomplete(summary!)
         case nil:
             if stopRequested {
                 self = .stopped

@@ -33,7 +33,16 @@ final class BarStore {
     /// known, and the glyph does not take the first list for an insertion.
     private(set) var hasRefreshed = false
 
-    var destination: URL
+    /// The backup folder. When it changes, what was said of the cards is about
+    /// the former one, also of a card that is not mounted and cannot be compared
+    /// with the new one.
+    var destination: URL {
+        didSet {
+            guard destination != oldValue else { return }
+            for i in cards.indices where !cards[i].state.isImporting { cards[i] = cards[i].unchecked }
+            knownVolumes.forgetComparisons()
+        }
+    }
     var verify: Bool
     var ejectAfterImport: Bool
     /// The volume the backup folder lives on, and its free space; nil when
@@ -66,6 +75,9 @@ final class BarStore {
     /// Whether the panel is open right now; set by the app. An import that
     /// ends while it is open has been seen as it ended (GlyphOutcomes).
     @ObservationIgnored var isPanelOpen: () -> Bool = { false }
+    /// Reads the volume the backup folder is on, nil while it is not mounted.
+    /// The tests set their own: they have no disk to take away.
+    @ObservationIgnored var readDestination: (URL) -> DestinationInfo? = { DestinationInfo(for: $0) }
     /// A notification's "Back up" that arrived before the first refresh had
     /// listed any card: the click that launched the app.
     @ObservationIgnored private var pendingBackUp: String?
@@ -355,13 +367,12 @@ final class BarStore {
             glyphOutcomes.keep(only: Set(cards.map(\.glyphKey)), attached: diskWatcher?.attachedVolumeUUIDs)
             settleOperations(from: zones)
             lastError = nil
-            destinationInfo = DestinationInfo(for: destination)
+            destinationInfo = readDestination(destination)
         } catch {
             lastError = error.localizedDescription
             return
         }
 
-        defer { didRefresh() }
         let destination = self.destination
         guard destinationInfo != nil else {
             // Compared with a folder that is not there, every card would read
@@ -372,9 +383,10 @@ final class BarStore {
                     ?? .failed(DestinationInfo.missing(destination))
                 glyphOutcomes.cardSettled(cards[i].glyphKey)
             }
+            didRefresh()
             return
         }
-        let targets = cards.filter { !$0.state.isImporting }.map(\.info)
+        let targets = cards.filter { !$0.state.isImporting }
         // One after another, not in a task group. There are one or two cards
         // and each report is a subprocess that answers in tens of milliseconds,
         // so running them at once wins nothing measurable — and the group cost
@@ -383,16 +395,23 @@ final class BarStore {
         // panel sat on "Checking…" with an empty day strip. Debug builds were
         // fine, which is the worst way for a defect to behave, and adding a
         // print to find it made it go away.
-        for info in targets {
+        for card in targets {
+            let result: Result<RunSummary, Error>
             do {
-                let report = try await engine.report(for: info, destination: destination, deep: false)
-                apply(.success(report), to: info.id)
+                result = .success(try await engine.report(for: card.info, destination: destination, deep: false))
             } catch {
-                apply(.failure(error), to: info.id)
+                result = .failure(error)
             }
+            // Compared with a folder that has gone away meanwhile, every file
+            // reads as missing, and with one that is no longer the backup
+            // folder the answer is about something else. What is known stands;
+            // either change brings another refresh.
+            guard destination == self.destination, readDestination(destination) != nil else { return }
+            apply(result, to: card.id)
             // Good enough to show until the listing that is about to come.
-            if refreshQueued { inDoubt.insert(info.id) }
+            if refreshQueued || pending[card.diskTarget] != nil { inDoubt.insert(card.id) }
         }
+        didRefresh()
     }
 
     private func apply(_ result: Result<RunSummary, Error>, to id: String) {
@@ -405,6 +424,7 @@ final class BarStore {
         case .failure(let error):
             cards[i].state = .failed(error.localizedDescription)
         }
+        cards[i].lastImport = nil
         glyphOutcomes.cardSettled(cards[i].glyphKey)
     }
 
@@ -493,7 +513,7 @@ final class BarStore {
                 for try await event in run.events {
                     switch event {
                     case .progress(let progress):
-                        setState(.importing(progress), for: id)
+                        setState(.importing(card.figures.map(progress.limited(to:)) ?? progress), for: id)
                     case .finished(let last):
                         summary = last
                     }
@@ -507,7 +527,7 @@ final class BarStore {
             glyphOutcomes.importEnded(
                 outcome, card: cards.first { $0.id == id }?.glyphKey ?? startKey, seen: isPanelOpen()
             )
-            setState(.checking, for: id)
+            compareAgain(id, afterImportTo: route.destination)
             problems[card.diskTarget] = outcome.problem
             if let notice = Notice(.importEnded(card: name, day: day, outcome: outcome)) {
                 notifier.post(notice)
@@ -525,6 +545,18 @@ final class BarStore {
             }
             await refresh(.importEnded)
         }
+    }
+
+    /// Until the dry run that follows has answered, the card is as far as the
+    /// import got.
+    private func compareAgain(_ id: String, afterImportTo folder: URL) {
+        guard let i = cards.firstIndex(where: { $0.id == id }) else { return }
+        guard folder == destination else {
+            cards[i] = cards[i].unchecked
+            return
+        }
+        if case .importing(let progress) = cards[i].state { cards[i].lastImport = progress }
+        cards[i].state = .checking
     }
 
     func cancelImport() {
@@ -582,6 +614,7 @@ final class BarStore {
     /// - Parameter then: runs once fujimm lists the card on that volume and
     ///   has checked it.
     func mount(_ device: PanelDevice, then: (@MainActor (CardItem) -> Void)? = nil) {
+        guard !isReplaced(device) else { return showPanel() }
         afterMount[device.id] = then
         perform(.mount, on: device)
     }
@@ -594,7 +627,16 @@ final class BarStore {
         perform(.eject, on: device)
     }
 
+    /// Whether another volume has its identifier by now: the question before
+    /// Eject and an open menu keep the tile they were asked about.
+    private func isReplaced(_ device: PanelDevice) -> Bool {
+        guard let before = device.volume, let now = panelDevices.first(where: { $0.id == device.id })?.volume
+        else { return false }
+        return !now.isStill(before)
+    }
+
     private func perform(_ operation: DiskOperation, on device: PanelDevice) {
+        guard !isReplaced(device) else { return showPanel() }
         guard pending[device.id] == nil else { return }
         // Its button is off. The question before Eject and an open menu keep
         // theirs when a copy starts behind them: the panel shows that copy.
@@ -669,7 +711,7 @@ final class BarStore {
         defaults.set(destination.path, forKey: Keys.destination)
         defaults.set(verify, forKey: Keys.verify)
         defaults.set(ejectAfterImport, forKey: Keys.ejectAfterImport)
-        destinationInfo = DestinationInfo(for: destination)
+        destinationInfo = readDestination(destination)
         Task { await refresh(.settings) }
     }
 

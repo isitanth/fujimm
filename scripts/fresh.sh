@@ -133,7 +133,7 @@ if [ "$DO_TEST" = 1 ]; then
     echo "==> testing the CLI"
     ( cd "$ROOT" && swift test )
     echo "==> testing the app"
-    ( cd "$ROOT/App" && swift test )
+    ( cd "$ROOT/App" && FUJIMM_PATH="$ROOT/.build/debug/fujimm" swift test )
 fi
 
 # bundle-app.sh builds both packages in release, assembles and signs the app,

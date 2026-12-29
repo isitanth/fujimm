@@ -77,10 +77,14 @@ jobs:
         run: swift build -c release
 
       # FujimmBarTests covers the decoding of the CLI's JSON and the values the
-      # panel derives from it: no window, no card, no fujimm.
+      # panel derives from it: no window, no card. RealFujimmTests holds them
+      # against the fujimm of the same commit, on folders it makes up.
+      - name: Build fujimm
+        run: swift build
+
       - name: Test
         working-directory: App
-        run: swift test
+        run: FUJIMM_PATH="$GITHUB_WORKSPACE/.build/debug/fujimm" swift test
 
       # Rendering the panels (--snapshot, --window-snapshot) stays a local
       # step: the PNGs exist to be looked at, and CLAUDE.md asks for that after

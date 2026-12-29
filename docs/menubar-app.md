@@ -345,17 +345,22 @@ Without the flag, output is byte-for-byte unchanged.
   progress line, which is what finally made "the copy has started" observable
   from outside.
 
-Two details that are contract and easy to lose:
+Three details that are contract and easy to lose:
 
 - **`byDay.planned` is everything of that day the run did not put at the
   destination**, which is not the same as the top-level `planned` split by day
   in every mode. In a dry run it is exactly that, and a clean run reports 0
   everywhere; but a run that failed or was interrupted reports what is still on
-  the card, files it never reached included. That matters because
-  `DayBucket.init(entry:)` matches `case (0?, _)` first and maps it straight to
-  `.backedUp`: had `planned` stayed "the top-level key, split", an interrupted
-  import would have handed the panel a document claiming every day was safe.
-  `skipped` *is* the top-level `skipped` split by day.
+  the card, files it never reached included. Had `planned` stayed "the top-level
+  key, split", an interrupted import would have handed a caller a document
+  claiming every day was safe. `skipped` *is* the top-level `skipped` split by
+  day.
+- **In a dry run, a name clash is in neither.** The file is not at the
+  destination and would be copied beside the one that has its name; only the
+  top-level `renamed` counts it, and since 1.3.0 `renamedBytes`. So after a dry
+  run a day is safe once `skipped` reaches its number of files, and that is what
+  `DayBucket.init(entry:)` reads. In 1.2.0 it read `planned == 0`, and ticked a
+  day of another camera's photographs that were nowhere in the backup.
 - **`bytes` is every scanned byte of that day**, planned or already there;
   `plannedBytes` is the planned subtotal.
 
@@ -372,6 +377,33 @@ meaning they have in the summary. A card that holds only files fujimm does not
 copy gives that document, and without them it was indistinguishable from an
 empty card, which the panel ejects without a question. A binary that does not
 write them reads as before.
+
+Every progress line also carries `skipped` and `bytesSkipped`, the files passed
+over so far because the destination has them, and their bytes:
+
+```json
+{"event":"progress","index":161,"total":245,"skipped":101,"file":"2026-08-05/Photos/DSCF6892.RAF","bytesDone":13070000000,"bytesTotal":22250000000,"bytesSkipped":9650000000,"rate":123700000,"eta":74}
+```
+
+- `index` and `bytesDone` go past those files like past any other, as they
+  always have, so without the two keys nobody can tell how much was copied. The
+  panel took them for copied: a card half saved read 100 % half way through;
+- `rate` is the speed of the copying alone. It counted the files passed over,
+  and an import that resumed started at several GB/s with nothing left to wait
+  for;
+- fujimm finds out file by file what the destination has, so `eta` takes every
+  file it has not reached yet for one to copy.
+
+And the summary carries `renamedBytes`, the size of the files in `renamed`.
+
+The panel is about the files to copy: `CLIEngine` takes off what a line says was
+passed over, and `ImportProgress.limited(to:)` what the last dry run says will
+be. A line without the two keys is left out, so with a 1.2.0 binary the bar
+waits for the end.
+
+`RealFujimmTests` holds the app against the real command, on folders made up for
+it: what the other tests know of fujimm's output is written by hand.
+`scripts/fresh.sh` and CI give it the fujimm they have just built.
 
 ## Two zones (25 December 2026)
 
@@ -426,7 +458,9 @@ that state changes.
   its percentage. With more than two cards mounted the days are folded away,
   so that the panel fits a laptop's screen.
 - **100 % means the card can be formatted.** The percentage counts every file
-  on the card, the ones fujimm does not copy included, and is rounded down.
+  in the card's DCIM folder, the ones fujimm does not copy included, and is
+  rounded down. A copy carries it on from where it was, to 99 at most: 100 is
+  for the check that follows to say.
   A card whose only missing files are of a type fujimm does not copy is a
   state of its own (`BackupState.backedUpExcept`): orange, "3 files left out",
   the types named, never the tick in the menu bar, and a question before
@@ -434,16 +468,23 @@ that state changes.
 - **Without the backup disk, nothing is judged.** When the destination is on a
   volume that is not mounted, the cards keep what was known of them, Back up is
   disabled and the caption says "Samsung T7 is not mounted". Compared with a
-  folder that is not there, every card would read 0 %.
+  folder that is not there, every card would read 0 %, so a check that ends
+  after the disk has left says nothing.
+- **What is known of a card is about one backup folder.** When the folder
+  changes it is forgotten, also for a card that is not mounted and cannot be
+  compared with the new one: Eject asks about it again.
 - **What is known of a card ends when it leaves the reader.** The next one is
   "Untitled" too, mounted at the same path, often with the same BSD name, and
   the same card comes back from the camera with other files. If a listing sees
   only the result (the Mac slept through the change), the card is checked
   afresh; without the backup disk it says it cannot be, and never "Backed up".
   DiskWatcher counts how many disks have had each BSD name, and
-  `RemovableDevice.isStill` compares. A dry run reads whatever is at the path
-  by the time it starts: when something else moved before it ended, what it
-  says is shown until the listing that follows and never remembered.
+  `RemovableDevice.isStill` compares. The volume UUID alone would not do: it is
+  the serial number the card was formatted with, and two can have the same. The
+  answer to the question before Eject counts only for the card it was asked
+  about; with another in its place the panel opens. A dry run reads whatever is
+  at the path by the time it starts: when something else moved before it ended,
+  what it says is shown until the listing that follows and never remembered.
 - **Commands are behind one button** (…): backup folder ⌘O, settings ⌘, and
   quit ⌘Q. Their shortcuts work whenever the panel is open.
 

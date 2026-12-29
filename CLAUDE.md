@@ -19,6 +19,7 @@ scripts/fresh.sh                 # wipe builds, test both packages, package dist
 
 cd App
 swift build
+FUJIMM_PATH="$PWD/../.build/debug/fujimm" swift test  # without it, RealFujimmTests is skipped
 swift run FujimmBar              # menu bar app on demo data
 swift run FujimmBar --live       # real fujimm + diskutil + DiskArbitration
 swift run FujimmBar --tune       # the panel in motion on demo data, its spring and glass on sliders

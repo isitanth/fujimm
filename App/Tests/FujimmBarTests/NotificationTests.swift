@@ -59,6 +59,15 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual(ImportOutcome(summary: s, error: nil, stopRequested: false), .incomplete(s))
     }
 
+    /// Exit 0 with nothing to import, because the folder that holds the
+    /// photographs cannot be opened: not one of them is in the backup.
+    func testACardThatCannotBeReadIsNotAnImportThatFinished() {
+        let s = summary(status: "nothing-to-import", unreadable: [
+            PathReason(path: "/Volumes/Untitled/DCIM/100_FUJI", reason: "Permission denied"),
+        ])
+        XCTAssertEqual(ImportOutcome(summary: s, error: nil, stopRequested: false), .incomplete(s))
+    }
+
     /// Exit 2 prints no summary: the reason is fujimm's stderr, carried by
     /// EngineError.cli.
     func testExitTwoIsFailedWithStderr() {

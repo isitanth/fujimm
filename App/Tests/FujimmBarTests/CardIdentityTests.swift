@@ -56,10 +56,17 @@ final class CardIdentityTests: XCTestCase {
 
     /// The backup disk is taken away: from here on nothing can be compared.
     private func takeTheBackupAway(from store: BarStore) async {
-        store.destination = URL(fileURLWithPath: "/Volumes/Not Here \(UUID().uuidString)/Fujifilm")
-        await store.refresh(.settings)
+        store.readDestination = { _ in nil }
+        await store.refresh(.workspace)
         XCTAssertNil(store.destinationInfo)
     }
+
+    /// What fujimm says of a card when the backup folder is not there: every
+    /// file reads as missing from it.
+    private nonisolated static let missing = RunSummary(
+        schemaVersion: 1, status: "ok", dryRun: true, scanned: 10, renamed: 0, skipped: 0, planned: 10,
+        plannedBytes: 1000
+    )
 
     /// Lets the store's own tasks run until the condition holds.
     private func until(_ what: String, line: UInt = #line, _ condition: () async -> Bool) async {
@@ -200,6 +207,24 @@ final class CardIdentityTests: XCTestCase {
         }
     }
 
+    /// The UUID is the serial number the card was formatted with, and nothing
+    /// says that two cards cannot have the same.
+    func testTwoCardsWithOneUUIDAreNotTakenForEachOther() async throws {
+        let world = World([
+            card(saved: false, uuid: "A", arrival: 1),
+            card(saved: true, "disk9s1", uuid: "A", arrival: 1),
+        ])
+        await world.change("disk9s1") { $0.device.mountPoint = "/Volumes/Untitled 1" }
+        let store = await makeStore(world)
+        await world.change(slot) { $0.device.mountPoint = nil }
+        await store.refresh(.diskWatcher)
+
+        let first = try XCTUnwrap(store.panelDevices.first { $0.id == slot })
+        XCTAssertEqual(first.zone, .unmounted)
+        XCTAssertEqual(first.card?.figures?.savedPercent, 40)
+        XCTAssertNotNil(EjectQuestion(first), "ejected without a question")
+    }
+
     /// What stays in the reader stays known, though a listing can come before
     /// DiskArbitration has said which disk it is.
     func testACardThatStaysKeepsWhatIsKnownOfIt() async throws {
@@ -220,7 +245,132 @@ final class CardIdentityTests: XCTestCase {
         }
     }
 
+    // MARK: What it was compared with
+
+    /// Opening the panel starts a comparison, and Unmount on the backup disk is
+    /// one click away. What fujimm does not find there any more is not missing.
+    func testAComparisonThatLostTheBackupDiskSaysNothing() async throws {
+        for isKnown in [true, false] {
+            let world = World([card(saved: true, uuid: "A", arrival: 1)])
+            if !isKnown { await world.holdReports() }
+            let store = BarStore(engine: world, disks: world, isLive: false, engineDescription: "test")
+            store.destination = folder
+            if isKnown {
+                await store.refresh(.launch)
+                await world.holdReports()
+            }
+            let reports = await world.reports
+            let comparing = Task { await store.refresh(.panel) }
+            await until("the card is being compared") { await world.reports == reports + 1 }
+
+            store.readDestination = { _ in nil }
+            await world.change(slot) { $0.dryRun = Self.missing }
+            await world.releaseReports()
+            await comparing.value
+            for _ in 1...2 {
+                XCTAssertEqual(store.cards.first?.savedPercent, isKnown ? 100 : nil)
+                await store.refresh(.workspace)
+            }
+            if !isKnown { try assertNothingIsPromised(store, "a card that was never compared") }
+
+            await world.change(slot) { $0.device.mountPoint = nil }
+            await store.refresh(.diskWatcher)
+            let unmounted = try XCTUnwrap(store.panelDevices.first)
+            XCTAssertEqual(unmounted.card?.figures?.savedPercent, isKnown ? 100 : nil)
+            XCTAssertEqual(EjectQuestion(unmounted) == nil, isKnown)
+        }
+    }
+
+    /// The same with the card: unmounted while fujimm reads it.
+    func testAComparisonThatLostTheCardSaysNothing() async throws {
+        let world = World([card(saved: true, uuid: "A", arrival: 1)])
+        let store = await makeStore(world)
+        await world.holdReports()
+        let comparing = Task { await store.refresh(.panel) }
+        await until("the card is being compared") { await world.reports == 2 }
+
+        await world.holdDisks()
+        store.unmount(try XCTUnwrap(store.panelDevices.first))
+        await world.change(slot) { $0.dryRun = Self.missing }
+        await world.releaseReports()
+        await comparing.value
+        await world.releaseDisks()
+        await until("unmounted") { store.panelDevices.first?.zone == .unmounted }
+        XCTAssertEqual(store.panelDevices.first?.card?.figures?.savedPercent, 100)
+    }
+
+    /// Another backup folder has none of the photographs until fujimm says
+    /// otherwise, and it cannot be asked about a card that is not mounted.
+    func testAnotherBackupFolderMakesEveryCardUnknown() async throws {
+        let world = World([
+            card(saved: true, uuid: "A", arrival: 1),
+            card(saved: true, "disk9s1", uuid: "B", arrival: 1),
+        ])
+        await world.change("disk9s1") { $0.device.mountPoint = "/Volumes/Untitled 1" }
+        let store = await makeStore(world)
+        await world.change("disk9s1") { $0.device.mountPoint = nil }
+        await store.refresh(.diskWatcher)
+        XCTAssertEqual(store.panelDevices.map { $0.card?.figures?.savedPercent }, [100, 100])
+        XCTAssertEqual(store.panelDevices.compactMap { EjectQuestion($0) }, [])
+
+        store.destination = folder
+        XCTAssertEqual(store.panelDevices.map { $0.card?.figures?.savedPercent }, [100, 100], "the folder is the same")
+
+        // Before any refresh: the panel already names the new disk.
+        store.destination = folder.appendingPathComponent("Other")
+        XCTAssertEqual(store.cards.first?.state, .checking)
+        for tile in store.panelDevices {
+            XCTAssertNil(tile.card?.figures, tile.id)
+            XCTAssertEqual(tile.card?.days, [], tile.id)
+            XCTAssertNotNil(EjectQuestion(tile), "\(tile.id): ejected without a question")
+        }
+
+        await store.refresh(.settings)
+        XCTAssertEqual(store.panelDevices.map { $0.card?.figures?.savedPercent }, [100, nil])
+        XCTAssertNotNil(EjectQuestion(try XCTUnwrap(store.panelDevices.last)))
+    }
+
+    func testAComparisonWithTheFormerBackupFolderSaysNothing() async throws {
+        let world = World([card(saved: true, uuid: "A", arrival: 1)])
+        let store = await makeStore(world)
+        await world.holdReports()
+        let comparing = Task { await store.refresh(.panel) }
+        await until("the card is being compared") { await world.reports == 2 }
+
+        store.destination = folder.appendingPathComponent("Other")
+        await world.releaseReports()
+        await comparing.value
+        XCTAssertEqual(store.cards.first?.state, .checking)
+        try assertNothingIsPromised(store, "nothing was compared with this folder")
+    }
+
     // MARK: What was asked of it
+
+    /// The question before Eject keeps the tile it was asked about, however
+    /// long the answer takes. A menu left open does too.
+    func testWhatIsAskedOfACardIsNotDoneToTheNextOne() async throws {
+        for (what, before, after) in changes where after.device.identifier == slot {
+            let world = World([before])
+            let store = await makeStore(world)
+            let asked = try XCTUnwrap(store.panelDevices.first, what)
+            await world.change(slot) { $0 = after }
+            await store.refresh(.diskWatcher)
+
+            var timesShown = 0
+            store.showPanel = { timesShown += 1 }
+            store.eject(asked)
+            store.unmount(asked)
+            store.mount(asked) { store.startImport($0.id) }
+            XCTAssertEqual(store.pending, [:], what)
+            XCTAssertEqual(timesShown, 3, "\(what): the panel shows what is there now")
+            await store.refresh(.diskWatcher)
+            XCTAssertFalse(store.isImporting, "\(what): Back Up First was about the other card")
+
+            store.eject(try XCTUnwrap(store.panelDevices.first, what))
+            XCTAssertEqual(store.pending, [slot: .eject], what)
+            await until("\(what) is ejected") { store.panelDevices.isEmpty }
+        }
+    }
 
     func testWhyAnUnmountFailedIsNotToldAboutTheNextCard() async throws {
         let world = World([card(saved: true, uuid: "A", arrival: 1)])

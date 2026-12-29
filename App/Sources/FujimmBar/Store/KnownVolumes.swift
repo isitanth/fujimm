@@ -28,8 +28,8 @@ enum VolumeRole: Hashable, Sendable {
 /// - `.notACard` when it was mounted and fujimm did not list it;
 /// - `.unknown` otherwise.
 ///
-/// Recorded under the volume's UUID from DiskArbitration (live mode) and
-/// under its BSD identifier, and looked up by the UUID when the device has
+/// That is recorded under the volume's UUID from DiskArbitration (live mode)
+/// and under its BSD identifier, and looked up by the UUID when the device has
 /// one, by the identifier otherwise: a disk given an identifier another one
 /// had carries its own UUID and starts unknown, and a volume whose UUID is
 /// not reported while it is unmounted (demo mode has none at all) is still
@@ -38,7 +38,8 @@ enum VolumeRole: Hashable, Sendable {
 struct KnownVolumes: Hashable, Sendable {
     /// Volume key to whether fujimm listed it when it was last mounted.
     private(set) var listedAsCard: [String: Bool] = [:]
-    /// Volume key to the card as it was the last time it was seen mounted.
+    /// BSD identifier to the card as it was the last time it was seen mounted
+    /// there. Not by UUID, which two cards can share.
     private(set) var lastSeen: [String: CardItem] = [:]
 
     /// After every successful refresh.
@@ -53,7 +54,7 @@ struct KnownVolumes: Hashable, Sendable {
         }
         let attached = Set(devices.flatMap(Self.keys(of:)))
         listedAsCard = listedAsCard.filter { attached.contains($0.key) }
-        lastSeen = lastSeen.filter { attached.contains($0.key) }
+        lastSeen = lastSeen.filter { id, _ in devices.contains { $0.identifier == id } }
     }
 
     /// Before a refresh replaces the panel's cards: the ones it had, with what
@@ -65,17 +66,22 @@ struct KnownVolumes: Hashable, Sendable {
             guard let device = card.device else { continue }
             if inDoubt.contains(card.id) {
                 guard lastCard(on: device) == nil else { continue }
-                card = CardItem(info: card.info, device: device, state: .checking, days: [])
+                card = card.unchecked
             }
-            for key in Self.keys(of: device) { lastSeen[key] = card }
+            lastSeen[device.identifier] = card
         }
+    }
+
+    /// They were compared with a folder that is no longer the backup folder.
+    mutating func forgetComparisons() {
+        lastSeen = lastSeen.mapValues(\.unchecked)
     }
 
     /// The card on that volume as it was the last time fujimm listed it, nil
     /// when it has not since the volume was attached. A disk that left and came
     /// back between two refreshes was never seen missing, so `update` kept it.
     func lastCard(on device: RemovableDevice) -> CardItem? {
-        lastSeen[Self.key(of: device)].flatMap { $0.isStill(on: device) ? $0 : nil }
+        lastSeen[device.identifier].flatMap { $0.isStill(on: device) ? $0 : nil }
     }
 
     func role(of device: RemovableDevice) -> VolumeRole {
