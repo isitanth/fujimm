@@ -27,7 +27,8 @@ public enum GlassPanelBackground: Sendable, Equatable {
 ///
 /// The surface goes behind the content, not around it: `glassEffect` applied
 /// to the content recolours everything in it, state colours included.
-/// `glassContent(on:)` gives the text its vibrancy back.
+/// `glassContent(on:)` gives the text its vibrancy back. Surfaces that flow
+/// into each other are behind it too, all in one layer: `glassLayer`.
 struct GlassSurface: View {
     @Environment(\.glassMenuTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
@@ -46,8 +47,9 @@ struct GlassSurface: View {
             Color.clear
         case .flat(let color):
             shape.fill(color).overlay(shape.strokeBorder(.white.opacity(0.18), lineWidth: 0.5))
+                .opacity(isFormed ? 1 : 0)
         case .simulatedGlass:
-            simulated
+            simulated.opacity(isFormed ? 1 : 0)
         }
     }
 
@@ -83,14 +85,62 @@ extension View {
         environment(\.backgroundMaterial, background == .glassCard ? .regular : nil)
     }
 
-    /// Lets surfaces that come close flow into each other. Snapshots have no
-    /// real glass to combine.
+    /// Asks for a piece of glass behind this view, exactly as large as it is.
+    /// The `glassLayer` around it draws the piece.
+    func glassPiece(id: some Hashable, shape: RoundedRectangle, isFormed: Bool = true) -> some View {
+        anchorPreference(key: GlassPieces.self, value: .bounds) { bounds in
+            [GlassPiece(id: AnyHashable(id), bounds: bounds, shape: shape, isFormed: isFormed)]
+        }
+    }
+
+    /// Draws every piece asked for inside this view, behind all of it, and
+    /// lets those that come within `spacing` of each other flow into one.
+    ///
+    /// A layer of its own, because a `GlassEffectContainer` draws its glass
+    /// over everything else it holds. A view beside the glass in there, rather
+    /// than on it, is blurred past reading. So the container holds the glass
+    /// and nothing else.
+    func glassLayer(_ background: GlassPanelBackground, spacing: CGFloat) -> some View {
+        backgroundPreferenceValue(GlassPieces.self) { pieces in
+            GeometryReader { proxy in
+                ZStack {
+                    ForEach(pieces) { piece in
+                        let place = proxy[piece.bounds]
+                        GlassSurface(background: background, shape: piece.shape, isFormed: piece.isFormed)
+                            .frame(width: place.width, height: place.height)
+                            .position(x: place.midX, y: place.midY)
+                    }
+                }
+                .glassGroup(background, spacing: spacing)
+            }
+            .accessibilityHidden(true)
+        }
+    }
+
+    /// Snapshots have no real glass to combine.
     @ViewBuilder
-    func glassGroup(_ background: GlassPanelBackground, spacing: CGFloat) -> some View {
+    private func glassGroup(_ background: GlassPanelBackground, spacing: CGFloat) -> some View {
         if background == .glassCard {
             GlassEffectContainer(spacing: spacing) { self }
         } else {
             self
         }
+    }
+}
+
+/// Glass wanted behind a view, and where that view is.
+private struct GlassPiece: Identifiable {
+    let id: AnyHashable
+    let bounds: Anchor<CGRect>
+    let shape: RoundedRectangle
+    let isFormed: Bool
+}
+
+/// The pieces asked for so far, in the order their views are written.
+private struct GlassPieces: PreferenceKey {
+    static var defaultValue: [GlassPiece] { [] }
+
+    static func reduce(value: inout [GlassPiece], nextValue: () -> [GlassPiece]) {
+        value += nextValue()
     }
 }

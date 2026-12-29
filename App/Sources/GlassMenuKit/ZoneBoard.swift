@@ -72,8 +72,11 @@ where Item: Identifiable & Equatable, Zone: Hashable, Header: View, Tile: View, 
         let arrangement = entries.map(\.slot)
         ZoneLayout(zoneCount: zones.count, metrics: theme.zoneMetrics) {
             ForEach(zones.indices, id: \.self) { i in
-                GlassSurface(background: background, shape: surfaceShape)
+                // Where the surface goes. Its glass is drawn from here, in
+                // the layer behind the board.
+                Color.clear
                     .accessibilityHidden(true)
+                    .glassPiece(id: ZoneRole.surface(i), shape: surfaceShape)
                     .layoutValue(key: ZoneRoleKey.self, value: .surface(i))
             }
             ForEach(zones.indices, id: \.self) { i in
@@ -91,17 +94,18 @@ where Item: Identifiable & Equatable, Zone: Hashable, Header: View, Tile: View, 
             }
             ForEach(entries) { entry in
                 let isTravelling = travelling.contains(entry.item.id)
-                ZoneTile(isTravelling: isTravelling, background: background) {
+                ZoneTile(isTravelling: isTravelling, shape: tileShape) {
                     tile(entry.item)
                 }
                 .glassContent(on: background)
+                .glassPiece(id: entry.id, shape: tileShape, isFormed: isTravelling)
                 .layoutValue(key: ZoneRoleKey.self, value: .tile(entry.slot.zone))
                 // Over the tiles it crosses.
                 .zIndex(isTravelling ? 1 : 0)
                 .transition(reduceMotion ? AnyTransition.opacity : AnyTransition(.blurReplace))
             }
         }
-        .glassGroup(background, spacing: theme.motion.glassSpacing(
+        .glassLayer(background, spacing: theme.motion.glassSpacing(
             isTravelling: !travelling.isEmpty, gap: theme.zoneSpacing
         ))
         // The inner one wins when both change: a volume that moves also has
@@ -119,6 +123,13 @@ where Item: Identifiable & Equatable, Zone: Hashable, Header: View, Tile: View, 
 
     private var surfaceShape: RoundedRectangle {
         RoundedRectangle(cornerRadius: theme.surfaceCornerRadius, style: .continuous)
+    }
+
+    /// Concentric with the surface, whose sides are one inset away.
+    private var tileShape: RoundedRectangle {
+        RoundedRectangle(
+            cornerRadius: max(0, theme.surfaceCornerRadius - theme.tileInset), style: .continuous
+        )
     }
 
     // MARK: Who is where
@@ -166,11 +177,12 @@ where Item: Identifiable & Equatable, Zone: Hashable, Header: View, Tile: View, 
 
 /// One item on the board. At rest it has no surface of its own: it lies on
 /// its zone's glass. On its way it is a drop of the same glass, with a
-/// frosted face so that what it crosses never shows through its text.
+/// frosted face so that what it crosses never shows through its text. The
+/// face is here; the drop is in the layer behind the board, with the rest of
+/// the glass.
 private struct ZoneTile<Content: View>: View {
-    @Environment(\.glassMenuTheme) private var theme
     let isTravelling: Bool
-    let background: GlassPanelBackground
+    let shape: RoundedRectangle
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -183,18 +195,6 @@ private struct ZoneTile<Content: View>: View {
                     .fill(.regularMaterial.shadow(.drop(color: .black.opacity(0.22), radius: 12, y: 6)))
                     .opacity(isTravelling ? 1 : 0)
             }
-            .background {
-                if background == .glassCard {
-                    GlassSurface(background: background, shape: shape, isFormed: isTravelling)
-                }
-            }
-    }
-
-    /// Concentric with the surface, whose sides are one inset away.
-    private var shape: RoundedRectangle {
-        RoundedRectangle(
-            cornerRadius: max(0, theme.surfaceCornerRadius - theme.tileInset), style: .continuous
-        )
     }
 }
 

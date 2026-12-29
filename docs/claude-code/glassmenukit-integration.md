@@ -50,12 +50,14 @@ How to proceed:
    surfaces (GlassPanel or ZoneBoard, background .glassCard) at the size it
    wants, and the window follows. Add no glass anywhere else: GlassSurface is
    the only file that calls glassEffect, behind the content and never around
-   it. Force no appearance, and give explicit colours to bars and symbols
-   only. Keep at least one scene besides Settings (an uninserted MenuBarExtra
-   does), or SwiftUI opens Settings at launch. Not
-   MenuBarExtra(...).menuBarExtraStyle(.window): that window draws a glass of
-   its own with ~7 pt corners no public API changes, so glass inside it is
-   glass on glass.
+   it. Nothing but glass goes in a GlassEffectContainer: it draws its glass
+   over whatever else it holds (glassLayer keeps the two apart). Force no
+   appearance, and give explicit colours to bars and symbols only. Keep at
+   least one scene besides Settings (an uninserted MenuBarExtra does), or
+   SwiftUI opens Settings at launch. Not
+   MenuBarExtra(...).menuBarExtraStyle(.window): that window draws a glass
+   of its own with ~7 pt corners no public API changes, so glass inside it
+   is glass on glass.
    The menu bar opens and closes the panel through the item's expanded
    interface session (NSStatusItem.expandedInterfaceDelegate, macOS 27);
    MenuBarPanel is its delegate, so set no other. open() shows the panel
