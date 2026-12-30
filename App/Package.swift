@@ -15,7 +15,8 @@ import PackageDescription
 //   GlassMenuKit   the reusable panel template (design only, no fujimm knowledge)
 //   GlassMenuDemo  a replica of the macOS Weather panel, to check fidelity
 //   FujimmBar      the fujimm menu bar app, built from GlassMenuKit
-//   GlassMenuKitTests  the kit's arithmetic: where zones, tiles and the window go
+//   GlassMenuKitTests  the kit's arithmetic, where zones, tiles and the window
+//                  go, and the order of the layers in a window off every screen
 //   FujimmBarTests the pure logic: decoding the CLI's JSON, and the values the
 //                  panel derives from it. No window, no card, and no fujimm
 //                  but the one FUJIMM_PATH names (RealFujimmTests).

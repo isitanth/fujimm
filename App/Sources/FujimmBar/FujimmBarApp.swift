@@ -152,8 +152,9 @@ enum Snapshots {
     /// Every state on simulated glass, one PNG each per appearance, plus
     /// final.png with the main ones side by side. Real Liquid Glass is drawn
     /// by the window server and never reaches ImageRenderer; `.simulatedGlass`
-    /// approximates it (wallpaper blurred and tinted) so the look can be
-    /// judged offline.
+    /// approximates it (wallpaper blurred and tinted). That shows the layout,
+    /// the words and the colours, and nothing of what the real glass does to
+    /// them: content drawn under it looks right here.
     static func write(to directory: URL) -> Int32 {
         _ = NSApplication.shared
         do {

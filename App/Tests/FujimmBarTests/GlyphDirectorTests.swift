@@ -651,7 +651,10 @@ final class GlyphDirectorTests: XCTestCase {
             }
         }
         // The one plain switch of the storyboard (error to to-back-up) fades.
-        let drawn = sent.filter { !known.contains($0) }
+        // Only the recording holds the images of a fade. Optimised code lets go
+        // of it at its last use, and an image made since could then have the
+        // identity of one of them: it has to last until they are compared.
+        let drawn = withExtendedLifetime(recording) { sent.filter { !known.contains($0) } }
         XCTAssertEqual(drawn.count, Int((GlyphLibrary.crossfadeDuration * Double(library.fps)).rounded()) - 1,
                        "only the error to to-back-up switch is a crossfade")
     }

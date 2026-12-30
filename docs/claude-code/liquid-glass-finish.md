@@ -16,7 +16,9 @@ look at `GlassMenuDemo`, and step 5 as far as the bundle and its DMG, which were
 not installed. The version, in step 7, is 1.3.0; the exit code and the wip
 commit are still open. Steps 3, 4 and 6 are still to do, with the author: the
 real glass, opening and closing the panel, and a card. Start there, and read
-what the block says of the state of things as history.
+what the block says of the state of things as history. The real glass was
+photographed and filmed on 29 December, and two defects fixed: what it showed is
+in docs/menubar-app.md, "Status".
 
 Step 9 is replaced. The work is published as `release/1.3.0`: the same commits
 under other ids, without `design/icon`. Do not push `feature/liquid-glass`,
@@ -106,7 +108,7 @@ STEPS
 1. Build and test, one build at a time.
    - Root: `swift build -c release && swift test` (62 tests).
    - App: `swift build`, `swift build -c release`, `swift test` with
-     `FUJIMM_PATH` set as in CLAUDE.md: 17 tests in GlassMenuKitTests, 288 in
+     `FUJIMM_PATH` set as in CLAUDE.md: 22 tests in GlassMenuKitTests, 288 in
      FujimmBarTests.
    - Fix the code, not the test, unless the test states something the new
      design changed on purpose; then say which and why. List the warnings that

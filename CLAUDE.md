@@ -41,7 +41,9 @@ The login item and notifications exist only in the installed bundle: under
 `swift run` there is no bundle, the login switch is disabled and the notifier
 sends nothing (`UNUserNotificationCenter` would kill a process with no bundle).
 
-After any UI change in `App/`, render the snapshots and look at them.
+After any UI change in `App/`, render the snapshots and look at them. They only
+imitate the glass: after a change to what lies on what, look at the real panel
+too (`GLASSMENU_OPEN_PANEL=1`).
 
 ## Invariants (the CLI exists to keep these)
 
@@ -72,10 +74,10 @@ After any UI change in `App/`, render the snapshots and look at them.
   - `GlassMenuKit`: reusable panel components. Design only, no fujimm types.
     Icons are data (`PanelIcon`), sizes and fonts live in `GlassMenuTheme`,
     springs and durations in `PanelMotion`. `GlassSurface` is the only file
-    that calls `glassEffect`: glass goes behind content, and nothing on glass
-    is glass. `ZoneBoard` is the two-zone layout, its arithmetic in
-    `ZoneGeometry`; `MenuBarPanel` is the item and its window, its arithmetic
-    in `PanelPlacement`.
+    that calls `glassEffect`: glass goes behind content, in a layer that holds
+    nothing else, and nothing on glass is glass. `ZoneBoard` is the two-zone
+    layout, its arithmetic in `ZoneGeometry`; `MenuBarPanel` is the item and
+    its window, its arithmetic in `PanelPlacement`.
   - `FujimmBar`: `BarStore` (state, refresh triggers, actions), `CLIEngine`
     (runs fujimm), `DiskutilService` (mount, unmount, eject), `MockWorld`
     (demo data), `DiskWatcher` (DiskArbitration callbacks: when to refresh,

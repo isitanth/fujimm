@@ -73,6 +73,10 @@ cp "$APP_BIN" "$CONTENTS/MacOS/FujimmBar"
 # apart: CLIEngine.locate() looks in the bundle first. FUJIMM_PATH still
 # overrides it for development.
 cp "$CLI_BIN" "$CONTENTS/MacOS/fujimm"
+# The linker names every object file by its full path, for a debugger to find:
+# the folder this was built in, and the account it belongs to, would go out with
+# the app. -S takes that out and leaves the function names, for crash reports.
+strip -S "$CONTENTS/MacOS/FujimmBar" "$CONTENTS/MacOS/fujimm"
 
 # The icon is an Icon Composer document. One actool call writes both forms of
 # it, the Liquid Glass one that follows the user's icon style (Assets.car) and

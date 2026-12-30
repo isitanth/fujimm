@@ -141,7 +141,9 @@ fi
 echo "==> building"
 "$ROOT/scripts/bundle-app.sh" --dmg
 
-CLI_BIN="$ROOT/.build/release/fujimm"
+# The archive gets the app's own fujimm, not the one in .build: bundle-app.sh
+# has taken the paths of this checkout out of it and signed it again.
+CLI_BIN="$ROOT/App/build/Fujimm.app/Contents/MacOS/fujimm"
 APP_DMG="$ROOT/App/build/Fujimm-$VERSION.dmg"
 [ -x "$CLI_BIN" ] || { echo "error: missing $CLI_BIN" >&2; exit 1; }
 [ -f "$APP_DMG" ] || { echo "error: missing $APP_DMG" >&2; exit 1; }
@@ -164,10 +166,11 @@ DMG="Fujimm-$VERSION-macos-$ARCH.dmg"
 # A staging folder, COPYFILE_DISABLE and bsdtar's own switches, so the archive
 # holds the binary and nothing else: no ._ AppleDouble files, no extended
 # attributes as pax records (COPYFILE_DISABLE alone does not stop those), no
-# ./ prefix.
+# ./ prefix, no name of the account that made it.
 mkdir "$TMP/stage"
 cp "$CLI_BIN" "$TMP/stage/fujimm"
-COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -czf "$DIST/$TARBALL" -C "$TMP/stage" fujimm
+COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata --numeric-owner \
+    -czf "$DIST/$TARBALL" -C "$TMP/stage" fujimm
 cp "$APP_DMG" "$DIST/$DMG"
 ( cd "$DIST" && shasum -a 256 "$TARBALL" > "$TARBALL.sha256" \
              && shasum -a 256 "$DMG" > "$DMG.sha256" )
@@ -214,6 +217,10 @@ mkdir "$TMP/unpack"
 tar -xzf "$DIST/$TARBALL" -C "$TMP/unpack"
 GOT="$("$TMP/unpack/fujimm" --version)"
 [ "$GOT" = "fujimm $VERSION" ] || { echo "error: tarball binary says '$GOT'" >&2; exit 1; }
+OWNER="$(tar -tvzf "$DIST/$TARBALL" | awk '{ print $3 "/" $4 }')"
+case "$OWNER" in
+    *[!0-9/]*) echo "error: the tarball names its owner: $OWNER" >&2; exit 1 ;;
+esac
 echo "    $TARBALL: $GOT"
 
 hdiutil verify -quiet "$DIST/$DMG"
@@ -229,6 +236,17 @@ GOT="$("$MNT/Fujimm.app/Contents/MacOS/fujimm" --version)"
 PLIST_VERSION="$(plutil -extract CFBundleShortVersionString raw "$MNT/Fujimm.app/Contents/Info.plist")"
 [ "$PLIST_VERSION" = "$VERSION" ] || { echo "error: the app says $PLIST_VERSION" >&2; exit 1; }
 echo "    $DMG: Fujimm $PLIST_VERSION, signature valid, $GOT inside"
+
+# Neither this checkout nor the home folder is named in what goes out. grep reads
+# every byte: `strings -a` skips the table the linker writes the paths in, and
+# finds nothing where there are some.
+for f in "$TMP/unpack/fujimm" "$MNT/Fujimm.app/Contents/MacOS/"*; do
+    if LC_ALL=C grep -q -a -F -e "$ROOT" -e "$ROOT_L" -e "$HOME" "$f"; then
+        echo "error: ${f##*/} names the folder it was built in" >&2
+        exit 1
+    fi
+done
+echo "    neither names this checkout or the home folder"
 
 echo
 echo "dist/ for fujimm $VERSION:"

@@ -96,11 +96,11 @@ cd fujimm
 ./install.sh
 ```
 
-Builds a release binary and puts it on your `PATH`. macOS 13+, Swift 5.9+, no
-dependencies — `swift build` works offline and links only against system
-frameworks. `scripts/fresh.sh` (Xcode 27) removes every earlier build, tests
-both packages and produces the release files in `dist/`; see
-[docs/releasing.md](docs/releasing.md).
+Builds a release binary and puts it on your `PATH`. It runs on macOS 13 or later;
+building it takes Swift 5.10 or later (Xcode 15.3). No dependencies: `swift build`
+works offline and links only against system frameworks. `scripts/fresh.sh` (Xcode
+27) removes every earlier build, tests both packages and produces the release
+files in `dist/`; see [docs/releasing.md](docs/releasing.md).
 
 ## Use
 
@@ -142,13 +142,16 @@ Everything else follows from that:
   and last 64 KB — by the SHA-256 of the whole file under `--verify` — and
   skipped, so re-running costs next to nothing.
 - An existing destination file is never clobbered. Same name, different bytes
-  means the new copy lands beside it as `DSCF6803-1.RAF`. `--overwrite` opts out.
+  means the new copy lands beside it as `DSCF6803-1.RAF`. `--overwrite` opts out,
+  and then two different photographs of one day with the same name end up as one:
+  leave it out when names can repeat, as with two cameras.
 - The camera's timestamps are carried onto the copies, so the sorted tree still
   sorts by capture time.
 - `FFDB/` and `UPD/` (the camera's own database and firmware folders), `MISC/`,
-  `PRIVATE/`, hidden folders and the `._*` stubs are skipped, and the summary does
-  not count them. Unrecognised extensions are *reported*, never silently dropped;
-  `--other` copies them into `Other/`.
+  `PRIVATE/`, hidden files and folders (the `._*` stubs among them) and packages
+  such as a `.photoslibrary` are skipped, and the summary does not count them.
+  Unrecognised extensions are *reported*, never silently dropped; `--other` copies
+  them into `Other/`.
 
 ## Formats
 
@@ -218,7 +221,8 @@ files of a type `fujimm` does not copy included, but not the folders it skips
 checked, and is ejected without a question.
 
 Download the DMG from the latest release, open it and drag Fujimm to
-Applications (then see "signed ad hoc" below), or build it:
+Applications (then see "signed ad hoc" below). If you have FujimmBar 1.2.0, quit
+it and delete it first: macOS could open one for the other. Or build it:
 
 ```bash
 scripts/bundle-app.sh --install    # build it and put it in /Applications
@@ -306,9 +310,12 @@ the top-level `renamed` and `renamedBytes`. After a dry run, nothing of a day is
 left when `skipped` reaches `photos` + `videos` + `other`. A day a filter removed
 entirely is absent rather than empty.
 
-`byDay` is only about the files fujimm copies. What else the card holds is in
-`unknownExtensions` and `unreadable`: before it calls a card safe to format, a
-script has to find both empty.
+`byDay` is only about the files fujimm copies. What else it came across in DCIM is
+in `unknownExtensions` and `unreadable`: before it calls a card safe to format, a
+script has to find both empty, and that is still not the whole card. The files and
+folders fujimm skips (above), anything outside DCIM, and what `--only`, `--since`
+or `--until` left out are in no key. With `--other`, the files in
+`unknownExtensions` are copied too, and still listed there.
 
 ### Progress
 
